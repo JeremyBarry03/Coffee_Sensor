@@ -1,0 +1,6 @@
+[project]
+name = "coffee-sensor"
+version = "0.1.0"
+description = "Coffee sensor firmware and Python tools for converting sensor readings"
+requires-python = ">=3.11"
+dependencies = []
