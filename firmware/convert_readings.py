@@ -2,14 +2,17 @@
 
 import argparse
 import json
+import logging
 import math
 import sys
-from contextlib import ExitStack
+from contextlib import AbstractContextManager, ExitStack, nullcontext
 from datetime import datetime, timezone
+from functools import partial
 from pathlib import Path
-from typing import Literal, Mapping, Sequence, TextIO, TypedDict
+from typing import Callable, Literal, Mapping, Sequence, TextIO, TypedDict
 
 
+logger = logging.getLogger(__name__)
 SCHEMA_VERSION: Literal[1] = 1
 STREAM_PATH = "-"
 EXIT_SUCCESS = 0
@@ -44,6 +47,12 @@ class ConvertedReading(TypedDict):
     temperature_c: int | float | None
     light: LightReading
     tds: ElectricalReading
+
+
+class ReadingRecord(ConvertedReading):
+    device_id: str
+    sample_id: str
+    processed_at_utc: str
 
 
 def _check_bounds(
@@ -149,9 +158,9 @@ def convert_reading(reading: object) -> ConvertedReading:
     }
 
 
-def _convert_stream(
+def convert_stream(
     source: TextIO,
-    destination: TextIO,
+    write_reading: Callable[[ReadingRecord], None],
     device_id: str,
     sample_id: str,
 ) -> int:
@@ -162,29 +171,37 @@ def _convert_stream(
             continue
         try:
             converted = convert_reading(json.loads(line))
+            write_reading({
+                **converted,
+                "device_id": device_id,
+                "sample_id": sample_id,
+                # Host processing time, since the firmware reports uptime only.
+                "processed_at_utc": datetime.now(timezone.utc).isoformat(),
+            })
         except (ValueError, OverflowError) as error:
-            print(f"Line {line_number} rejected: {error}", file=sys.stderr)
+            logger.warning("Line %s rejected: %s", line_number, error)
             rejected += 1
-            continue
-        record = {
-            **converted,
-            "device_id": device_id,
-            "sample_id": sample_id,
-            # Conversion time on this computer, not sensor capture time.
-            "processed_at_utc": datetime.now(timezone.utc).isoformat(),
-        }
-        destination.write(f"{json.dumps(record, allow_nan=False)}\n")
-        destination.flush()
     return rejected
 
 
-def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description=__doc__)
+def _write_json_line(destination: TextIO, record: ReadingRecord) -> None:
+    destination.write(f"{json.dumps(record, allow_nan=False)}\n")
+    destination.flush()
+
+
+def open_input(input_path: str) -> AbstractContextManager[TextIO]:
+    """Open a firmware capture or borrow standard input."""
+    if input_path == STREAM_PATH:
+        return nullcontext(sys.stdin)
+    return Path(input_path).open(encoding="utf-8-sig")
+
+
+def parse_input_arguments(
+    parser: argparse.ArgumentParser, argv: Sequence[str] | None
+) -> argparse.Namespace:
+    """Add and validate the arguments common to firmware reading commands."""
     parser.add_argument(
         "--input", default=STREAM_PATH, help="JSON Lines file, or - for stdin"
-    )
-    parser.add_argument(
-        "--output", default=STREAM_PATH, help="New JSON Lines file, or - for stdout"
     )
     parser.add_argument(
         "--device-id", required=True, help="Device identifier supplied by you"
@@ -200,21 +217,24 @@ def _parse_arguments(argv: Sequence[str] | None) -> argparse.Namespace:
 
 def main(argv: Sequence[str] | None = None) -> int:
     """Convert JSON Lines from a file or stdin; return a CLI exit status."""
-    args = _parse_arguments(argv)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output", default=STREAM_PATH, help="New JSON Lines file, or - for stdout"
+    )
+    args = parse_input_arguments(parser, argv)
     try:
         with ExitStack() as stack:
-            source = sys.stdin
-            if args.input != STREAM_PATH:
-                source = stack.enter_context(
-                    Path(args.input).open(encoding="utf-8-sig")
-                )
+            source = stack.enter_context(open_input(args.input))
             destination = sys.stdout
             if args.output != STREAM_PATH:
                 destination = stack.enter_context(
                     Path(args.output).open("x", encoding="utf-8", newline="\n")
                 )
-            rejected = _convert_stream(
-                source, destination, args.device_id, args.sample_id
+            rejected = convert_stream(
+                source,
+                partial(_write_json_line, destination),
+                args.device_id,
+                args.sample_id,
             )
     except (OSError, UnicodeError) as error:
         print(f"Conversion failed: {error}", file=sys.stderr)

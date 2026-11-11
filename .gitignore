@@ -4,3 +4,7 @@ CODE_GUIDELINES.md
 .venv/
 __pycache__/
 *.py[cod]
+
+# Local sensor database and SQLite sidecar files
+*.sqlite3
+*.sqlite3-*
