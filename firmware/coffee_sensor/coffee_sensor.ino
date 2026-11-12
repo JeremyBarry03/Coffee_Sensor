@@ -1,7 +1,7 @@
 // ESP32 core 3.3.2; Arduino libraries: Adafruit TSL2591 1.4.5,
 // Adafruit Unified Sensor 1.1.15, Adafruit BusIO 1.17.4,
 // DallasTemperature 4.0.5, OneWire 2.3.8.
-// Output: JSON Lines over USB serial. Bluetooth is not implemented yet.
+// Output: JSON Lines over USB serial and Bluetooth Low Energy.
 // DS18B20: https://www.analog.com/en/products/ds18b20.html
 // TSL2591: https://github.com/adafruit/Adafruit_TSL2591_Library
 // SEN0244: https://wiki.dfrobot.com/sen0244/docs/20305
@@ -10,8 +10,11 @@
 #include <Adafruit_TSL2591.h>
 #include <DallasTemperature.h>
 #include <OneWire.h>
+#include <StreamString.h>
 #include <Wire.h>
 #include <math.h>
+
+#include "bluetooth.h"
 
 #if !defined(CONFIG_IDF_TARGET_ESP32C3)
 #error "Select an ESP32-C3 board for this sketch."
@@ -31,6 +34,7 @@ constexpr float MAX_TEMPERATURE_C = 125.0f;
 constexpr float TDS_MAX_SAMPLE_TEMPERATURE_C = 55.0f;
 constexpr uint16_t LIGHT_GAIN_MULTIPLIER = 25;
 constexpr uint16_t LIGHT_INTEGRATION_MS = 100;
+constexpr size_t READING_BUFFER_BYTES = 256;
 
 OneWire temperatureBus;
 DallasTemperature temperatureSensor(&temperatureBus);
@@ -59,6 +63,7 @@ bool pinsConfigured() {
 
 void setup() {
     Serial.begin(SERIAL_BAUD);
+    startBluetooth();
     if (!pinsConfigured()) {
         Serial.println("# Set four distinct, valid GPIO pins in coffee_sensor.ino.");
         return;
@@ -125,31 +130,39 @@ void loop() {
     const uint16_t rawAdc = sampleCoolEnough ? analogRead(TDS_ANALOG_PIN) : 0;
     const uint32_t voltageMv = sampleCoolEnough ? analogReadMilliVolts(TDS_ANALOG_PIN) : 0;
 
-    // Flat JSON matches convert_readings.py; one complete record per line.
-    Serial.printf("{\"sequence\":%lu,\"uptime_ms\":%lu,\"temperature_c\":",
-                  static_cast<unsigned long>(sequence++), uptimeMs);
+    // Serialize once so USB and BLE carry the same record.
+    StreamString reading;
+    if (!reading.reserve(READING_BUFFER_BYTES)) {
+        Serial.println("# Could not allocate the reading buffer.");
+        delay(PAUSE_BETWEEN_READINGS_MS);
+        return;
+    }
+    reading.printf("{\"sequence\":%lu,\"uptime_ms\":%lu,\"temperature_c\":",
+                   static_cast<unsigned long>(sequence++), uptimeMs);
     if (isfinite(temperatureC)) {
-        Serial.print(temperatureC, 2);
+        reading.print(temperatureC, 2);
     } else {
-        Serial.print("null");
+        reading.print("null");
     }
     if (lightAvailable) {
-        Serial.printf(",\"broadband_counts\":%u,\"infrared_counts\":%u",
-                      static_cast<unsigned int>(broadbandCounts),
-                      static_cast<unsigned int>(infraredCounts));
+        reading.printf(",\"broadband_counts\":%u,\"infrared_counts\":%u",
+                       static_cast<unsigned int>(broadbandCounts),
+                       static_cast<unsigned int>(infraredCounts));
     } else {
-        Serial.print(",\"broadband_counts\":null,\"infrared_counts\":null");
+        reading.print(",\"broadband_counts\":null,\"infrared_counts\":null");
     }
-    Serial.printf(",\"gain\":%u,\"integration_ms\":%u",
-                  static_cast<unsigned int>(LIGHT_GAIN_MULTIPLIER),
-                  static_cast<unsigned int>(LIGHT_INTEGRATION_MS));
+    reading.printf(",\"gain\":%u,\"integration_ms\":%u",
+                   static_cast<unsigned int>(LIGHT_GAIN_MULTIPLIER),
+                   static_cast<unsigned int>(LIGHT_INTEGRATION_MS));
     if (sampleCoolEnough) {
-        Serial.printf(",\"raw_adc\":%u,\"voltage_mv\":%lu}",
-                      static_cast<unsigned int>(rawAdc),
-                      static_cast<unsigned long>(voltageMv));
+        reading.printf(",\"raw_adc\":%u,\"voltage_mv\":%lu}",
+                       static_cast<unsigned int>(rawAdc),
+                       static_cast<unsigned long>(voltageMv));
     } else {
-        Serial.print(",\"raw_adc\":null,\"voltage_mv\":null}");
+        reading.print(",\"raw_adc\":null,\"voltage_mv\":null}");
     }
-    Serial.println();
+    reading.println();
+    Serial.print(reading.c_str());
+    publishReading(reading.c_str(), reading.length());
     delay(PAUSE_BETWEEN_READINGS_MS);
 }
