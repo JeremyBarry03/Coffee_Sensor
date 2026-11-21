@@ -4,7 +4,43 @@ CODE_GUIDELINES.md
 .venv/
 __pycache__/
 *.py[cod]
+.mypy_cache/
+.ruff_cache/
 
 # Local sensor database and SQLite sidecar files
 *.sqlite3
 *.sqlite3-*
+
+# Node.js dependencies and debug logs
+node_modules/
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# Expo and Metro generated files
+.expo/
+/dist/
+/web-build/
+expo-env.d.ts
+/.metro-health-check*
+*.tsbuildinfo
+
+# Generated native projects and signing files
+/ios/
+/android/
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+*.pem
+
+# Local configuration and system files
+.env
+.env*.local
+.DS_Store
+
+
+AGENTS.md
