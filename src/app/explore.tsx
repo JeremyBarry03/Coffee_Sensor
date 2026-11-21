@@ -24,10 +24,6 @@ export default function TabTwoScreen() {
       paddingRight: insets.right,
       paddingBottom: insets.bottom,
     },
-    web: {
-      paddingTop: Spacing.six,
-      paddingBottom: Spacing.four,
-    },
   });
 
   return (
@@ -48,7 +44,7 @@ export default function TabTwoScreen() {
                 <ThemedText type="link">Expo documentation</ThemedText>
                 <SymbolView
                   tintColor={theme.text}
-                  name={{ ios: 'arrow.up.right.square', android: 'link', web: 'link' }}
+                  name={{ ios: 'arrow.up.right.square', android: 'link' }}
                   size={12}
                 />
               </ThemedView>
@@ -69,13 +65,6 @@ export default function TabTwoScreen() {
             <ExternalLink href="https://docs.expo.dev/router/introduction">
               <ThemedText type="linkPrimary">Learn more</ThemedText>
             </ExternalLink>
-          </Collapsible>
-
-          <Collapsible title="Android, iOS, and web support">
-            <ThemedText type="small">
-              You can open this project on Android, iOS, and the web. To open the web version,
-              press <ThemedText type="smallBold">w</ThemedText> in the terminal running this project.
-            </ThemedText>
           </Collapsible>
 
           <Collapsible title="Images">

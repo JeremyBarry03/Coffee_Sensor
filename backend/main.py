@@ -1,4 +1,4 @@
-"""Read-only sample snapshot API for the Expo coffee sensor app."""
+"""Sample snapshots and simulated recordings for the Expo coffee sensor app."""
 
 import logging
 import os
@@ -9,11 +9,10 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response
 
-from backend.graphs.optical_profile import render_optical_html
-from backend.graphs.plotly_assets import PLOTLY_SCRIPT_PATH, plotly_javascript
 from backend.profiles import SampleProfile, build_sample_profile
+from backend.recordings import RecordingRequest, create_simulated_recording
 from backend.store_readings import ReadingStore, SampleSummary
 
 logger = logging.getLogger(__name__)
@@ -52,7 +51,7 @@ def get_profile(
     store: StoreDependency,
     reading_id: Annotated[int | None, Query(ge=1)] = None,
 ) -> SampleProfile:
-    """Resolve sample identity once for both the JSON and HTML routes."""
+    """Build the profile from the requested or latest stored reading."""
     stored = store.snapshot(device_id, sample_id, reading_id=reading_id)
     if stored is None:
         raise HTTPException(status_code=404, detail="Coffee sample not found")
@@ -110,19 +109,11 @@ def create_app(database_path: Path | None = None) -> FastAPI:
         response.headers["Cache-Control"] = "no-store"
         return profile
 
-    @application.get("/api/samples/optical-profile", response_class=HTMLResponse)
-    def optical_profile(profile: ProfileDependency) -> HTMLResponse:
-        return HTMLResponse(
-            render_optical_html(profile), headers={"Cache-Control": "no-store"}
-        )
-
-    @application.get(PLOTLY_SCRIPT_PATH, include_in_schema=False)
-    def plotly_script() -> Response:
-        return Response(
-            plotly_javascript(),
-            media_type="application/javascript",
-            headers={"Cache-Control": "public, max-age=31536000, immutable"},
-        )
+    @application.post("/api/recordings", response_model=SampleSummary, status_code=201)
+    def record_sample(
+        request: RecordingRequest, store: StoreDependency
+    ) -> SampleSummary:
+        return create_simulated_recording(store, request)
 
     return application
 

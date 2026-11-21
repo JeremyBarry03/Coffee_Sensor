@@ -1,9 +1,9 @@
 # Coffee Sensor
 
-The repository root is the Expo project. React Native screens and navigation
-live in `src/app/`, with shared UI in `src/components/`. The Python ingestion
-tools live in `backend/` and the ESP32 sketch and reading converter live in
-`firmware/`.
+The repository root is the Expo project for iOS and Android. React Native screens
+and navigation live in `src/app/`, with shared UI in `src/components/`. The Python
+ingestion tools live in `backend/`. The ESP32 sketch and reading converter live
+in `firmware/`.
 
 ## Run the Expo app
 
@@ -20,7 +20,35 @@ and computer on the same Wi-Fi. On iPhone, sign in to Expo Go and run
 [Expo setup guide](https://docs.expo.dev/get-started/start-developing/) for
 details.
 
-The app currently shows Home and Explore screens adapted from the Expo starter.
+The Home screen lists the latest 200 saved samples. Select one to see its
+temperature, electrical signal, and optical profile. Refresh reloads the data;
+missing measurements display as unavailable. Explore still contains the starter
+examples.
+
+To try the graphs without sensors, enter a sample name and tap **Record**. The
+server creates a random snapshot, saves it, and the app selects it automatically.
+Each recording gets a unique sample ID even when names repeat. Names are trimmed
+and limited to 80 characters. Record is disabled while a request is in progress.
+The app labels the sample **Simulated** and shows the generated values for UI
+preview. The server saves a UTC recording timestamp and the app displays it in
+the phone's local timezone.
+
+Before starting Expo, copy `.env.example` to `.env.local` and set
+`EXPO_PUBLIC_API_URL` to the PC's LAN address with port 8000 or a reachable hosted
+HTTPS API URL. Reload Expo Go after changing it.
+The API address is public configuration, not a secret.
+
+Run the backend in a second terminal:
+
+```powershell
+uv run --locked uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+
+The app draws the optical chart with Gifted Charts on Android and iOS.
+The cards and bars use the same JSON profile and refer to the same measurement.
+The app shows loading, connection errors, and an empty state when the database
+has no samples.
+Simulated measurements are created only when Record is requested, not at startup.
 
 ## Run the Python tools
 
@@ -33,13 +61,10 @@ uv run --locked python -m backend.store_readings --help
 
 ## Run the sample profile API
 
-The backend provides a snapshot of one coffee sample: temperature in degrees C,
-electrical signal in mV, and a horizontal Plotly bar chart of broadband and
-infrared sensor counts. The Expo screens are not connected to this API yet.
-
-Each graph lives in its own module under `backend/graphs/`. The optical figure
-and its HTML renderer are in `backend/graphs/optical_profile.py`; shared Plotly
-script loading lives in `backend/graphs/plotly_assets.py`.
+The backend prepares a JSON snapshot of one coffee sample with temperature in
+degrees C, electrical signal in mV, and broadband and infrared sensor counts.
+Python owns measurement validation and analytics. Expo owns chart rendering and
+styling in `src/components/optical-chart.tsx`.
 
 Install the locked Python environment and start FastAPI from the repository root:
 
@@ -77,11 +102,11 @@ line is rejected; already accepted lines remain stored.
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/health` | Database availability |
+| `POST /api/recordings` | Creates a named simulated snapshot; body: `{"name": "Morning coffee"}`; returns the saved sample with status 201 |
 | `GET /api/samples?limit=50&offset=0` | Sample identities, reading counts, and latest insertion IDs |
 | `GET /api/samples/profile?device_id=sensor-1&sample_id=brew-001` | JSON for the measurement cards and optical values |
-| `GET /api/samples/optical-profile?device_id=sensor-1&sample_id=brew-001` | Interactive Plotly HTML for an Expo WebView |
 
-Device and sample IDs are required query parameters on both profile endpoints.
+Device and sample IDs are required query parameters on the profile endpoint.
 URL-encode them when building requests. A sample is identified by the pair, so
 the same sample ID on two devices stays separate. Lists are ordered by latest
 insertion, with a default page size of 50 and maximum of 200. Unknown samples
@@ -89,15 +114,19 @@ return 404, invalid parameters 422, and unavailable storage 503.
 
 The profile uses the **latest inserted record**, not an average or the highest
 sequence/uptime. Both cards and both optical channels come from that same record,
-including after a device restart. `display_name` currently equals `sample_id`;
-the database has no separate coffee-name field. The response also includes
+including after a device restart. `display_name` uses the saved name when present,
+otherwise the sample ID. The response also includes
 `reading_id`, `sequence`, `uptime_ms`, and `processed_at_utc` for provenance.
 Processing time is not a sensor capture timestamp.
 
-Both profile endpoints accept an optional positive `reading_id`. After loading
-the JSON profile, pass its `reading_id` to the HTML URL to keep the cards and
-chart on the same snapshot while new readings arrive. A reading ID from another
-device/sample returns 404. Omitting it always selects the latest insertion.
+Named simulations additionally have `recorded_at_utc` and `is_simulated: true`.
+Names and source metadata are stored in the additive `sample_metadata` table;
+existing captures are preserved. For older imports, `recorded_at_utc` is null
+and the UI labels their processing timestamp as "Saved" instead of "Recorded".
+
+The profile endpoint accepts an optional positive `reading_id` to select a
+specific snapshot. A reading ID from another device/sample returns 404. Omitting
+it always selects the latest insertion.
 
 Missing measurements remain JSON `null`; show them as unavailable in the UI.
 The plot labels missing optical values "Unavailable" and measured zero as "0".
@@ -106,21 +135,16 @@ electrical measurements, not calibrated coffee strength or TDS. The firmware
 can omit electrical readings when temperature is unavailable or above 55 C;
 the API does not substitute an older electrical reading.
 
-The HTML endpoint displays the chart only; the JSON endpoint supplies the cards.
-The chart loads a versioned Plotly script from this same API, cached separately
-to avoid downloading an embedded bundle with every profile. It does not need a
-third-party CDN. Profile responses are marked `no-store`. A future frontend
-integration can call the JSON endpoint and load the HTML URL in a WebView.
+Profile responses are marked `no-store`.
 
 For phone testing, bind Uvicorn with `--host 0.0.0.0` and use a backend address
-reachable from the phone. Phone `localhost` refers to the phone, not the PC.
-Expo's development server and FastAPI are separate processes. The Expo web target
-will need a web-specific chart renderer and any required cross-origin setup.
+reachable from the phone. Phone `localhost` refers to the phone itself.
+Expo's development server and FastAPI run as separate processes.
 
 ## Backend verification
 
-Tests use synthetic measurements in temporary databases only, through the real
-conversion/ingestion pipeline. They never load demonstration data into the app.
+Use the interactive API docs at `/docs` to exercise the endpoints against your
+recordings. Automated recording tests use temporary databases, not app data.
 
 ```powershell
 uv run --locked python -m unittest discover -s backend -v

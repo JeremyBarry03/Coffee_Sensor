@@ -5,7 +5,6 @@ description = "Coffee sensor firmware and Python tools for converting sensor rea
 requires-python = ">=3.11"
 dependencies = [
     "fastapi[standard]>=0.163.1",
-    "plotly==7.1.0",
 ]
 
 [dependency-groups]

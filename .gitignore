@@ -20,7 +20,6 @@ yarn-error.*
 # Expo and Metro generated files
 .expo/
 /dist/
-/web-build/
 expo-env.d.ts
 /.metro-health-check*
 *.tsbuildinfo
