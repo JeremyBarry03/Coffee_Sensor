@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Svg, { Circle, G, Line, Polyline } from 'react-native-svg';
 
+import { ChartLegend } from './chart-legend';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
 import { formatTemperatureValue } from '~/features/brews/presentation';
@@ -117,17 +118,11 @@ export function TemperatureTrend({ series }: { series: readonly TrendSeries[] })
         </View>
       </View>
       {series.length > 1 ? (
-        <View style={styles.legend}>
-          {series.map(({ label }, index) => (
-            <View key={index} style={styles.legendItem}>
-              <View style={[styles.swatch, {
-                borderColor: swatches[index],
-                borderStyle: index === 0 ? 'solid' : 'dashed',
-              }]} />
-              <ThemedText type="small" style={styles.legendLabel}>{label}</ThemedText>
-            </View>
-          ))}
-        </View>
+        <ChartLegend entries={series.map(({ label }, index) => ({
+          label,
+          color: swatches[index] ?? theme.accent,
+          marker: index === 0 ? 'line' : 'dashed',
+        }))} />
       ) : null}
     </View>
   );
@@ -139,8 +134,4 @@ const styles = StyleSheet.create({
   plot: { flex: 1 },
   plotPlaceholder: { height: PLOT_HEIGHT },
   xLabels: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: AXIS_INSET },
-  legend: { flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.md, marginTop: Spacing.md },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, maxWidth: '100%' },
-  swatch: { width: 24, borderTopWidth: LINE_WIDTH },
-  legendLabel: { flexShrink: 1 },
 });

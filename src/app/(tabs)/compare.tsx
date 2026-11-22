@@ -5,6 +5,7 @@ import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-nat
 import { BrewListRow } from '~/components/brew/list-row';
 import { BrewLoadStatus } from '~/components/brew/load-status';
 import { MeasurementTable } from '~/components/brew/measurement-table';
+import { OpticalComparisonChart } from '~/components/brew/optical-comparison-chart';
 import { BrewScreen } from '~/components/brew/screen';
 import { BrewSheet } from '~/components/brew/sheet';
 import { hasTemperatureTrend, TemperatureTrend } from '~/components/brew/temperature-trend';
@@ -107,18 +108,24 @@ export default function CompareScreen() {
             <ThemedText type="small" themeColor="textSecondary">These brews used different optical settings.</ThemedText>
           ) : null}
           {firstProfile && secondProfile ? (
-            <View style={styles.trend}>
-              <ThemedText type="section" accessibilityRole="header">Temperature over time</ThemedText>
-              {canPlot ? (
-                <TemperatureTrend series={[
-                  { label: first.display_name, points: firstTemperatures },
-                  { label: second.display_name, points: secondTemperatures },
-                ]} />
-              ) : (
-                <ThemedText type="small" themeColor="textSecondary">
-                  Trends appear when both brews have multiple temperature readings.
-                </ThemedText>
-              )}
+            <View style={styles.charts}>
+              <View style={styles.chartSection}>
+                <ThemedText type="section" accessibilityRole="header">Optical counts</ThemedText>
+                <OpticalComparisonChart brews={[firstProfile, secondProfile]} />
+              </View>
+              <View style={styles.chartSection}>
+                <ThemedText type="section" accessibilityRole="header">Temperature over time</ThemedText>
+                {canPlot ? (
+                  <TemperatureTrend series={[
+                    { label: first.display_name, points: firstTemperatures },
+                    { label: second.display_name, points: secondTemperatures },
+                  ]} />
+                ) : (
+                  <ThemedText type="small" themeColor="textSecondary">
+                    Trends appear when both brews have multiple temperature readings.
+                  </ThemedText>
+                )}
+              </View>
             </View>
           ) : null}
         </View>
@@ -166,5 +173,6 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.xs,
   },
   selectorLabel: { flex: 1 },
-  trend: { marginTop: Spacing.xl, gap: Spacing.md },
+  charts: { marginTop: Spacing.xl, gap: Spacing.xl },
+  chartSection: { gap: Spacing.md },
 });
