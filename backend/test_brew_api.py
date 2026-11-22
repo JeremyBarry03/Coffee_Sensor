@@ -1,0 +1,238 @@
+"""Behavior tests for Live, saved brew profiles, and legacy imports."""
+
+import io
+import json
+import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from backend.main import create_app
+from backend.store_readings import ReadingStore, main
+from firmware.convert_readings import ReadingRecord, convert_reading
+
+
+def firmware_reading(
+    sequence: int, temperature_c: float | None
+) -> dict[str, int | float | None]:
+    return {
+        "sequence": sequence,
+        "uptime_ms": sequence * 1000,
+        "temperature_c": temperature_c,
+        "broadband_counts": 500,
+        "infrared_counts": 0,
+        "gain": 25,
+        "integration_ms": 100,
+        "raw_adc": None,
+        "voltage_mv": None,
+    }
+
+
+class BrewApiTests(TestCase):
+    def setUp(self) -> None:
+        directory = self.enterContext(TemporaryDirectory())
+        self.database = Path(directory) / "readings.sqlite3"
+        self.client = self.enterContext(TestClient(create_app(self.database)))
+
+    def ingest(
+        self,
+        *readings: tuple[int, float | None],
+        device_id: str = "sensor-1",
+        sample_id: str = "capture",
+        live: bool = True,
+    ) -> None:
+        source = io.StringIO(
+            "\n".join(
+                json.dumps(firmware_reading(sequence, value))
+                for sequence, value in readings
+            )
+        )
+        arguments = [
+            "--database",
+            str(self.database),
+            "--device-id",
+            device_id,
+            "--sample-id",
+            sample_id,
+        ]
+        if live:
+            arguments.append("--live")
+        with patch("sys.stdin", source):
+            self.assertEqual(main(arguments), 0)
+
+    def test_imports_and_demos_are_available_without_a_live_feed(self) -> None:
+        self.ingest((1, 25.0), live=False)
+        demo = self.client.post("/api/recordings", json={"name": "Demo"})
+        self.assertEqual(demo.status_code, 201)
+        self.assertTrue(demo.json()["is_simulated"])
+
+        response = self.client.get("/api/live")
+        self.assertEqual(response.json(), {"latest": None, "fresh_for_ms": 0})
+        self.assertEqual(response.headers["Cache-Control"], "no-store")
+
+        history = self.client.get("/api/samples").json()
+        self.assertEqual(
+            [sample["display_name"] for sample in history], ["Demo", "capture"]
+        )
+        self.assertIsNone(history[1]["recorded_at_utc"])
+        self.assertIsNotNone(history[1]["latest_processed_at_utc"])
+
+    def test_live_save_pins_the_displayed_reading_and_preceding_nulls(self) -> None:
+        self.ingest((1, 62.1), (2, None), (3, 62.4))
+        live = self.client.get("/api/live").json()
+        self.assertGreater(live["fresh_for_ms"], 0)
+        self.assertEqual(self.client.get("/api/samples").json(), [])
+
+        displayed = live["latest"]
+        self.ingest((4, 71.3))
+        payload = {
+            "device_id": displayed["device_id"],
+            "reading_id": displayed["reading_id"],
+            "name": " First brew ",
+        }
+        response = self.client.post("/api/live/samples", json=payload)
+        self.assertEqual(response.status_code, 201, response.text)
+        sample = response.json()
+        self.assertEqual(sample["display_name"], "First brew")
+        self.assertEqual(sample["reading_count"], 3)
+        self.assertFalse(sample["is_simulated"])
+
+        profile = self.client.get(
+            "/api/samples/profile",
+            params={
+                "device_id": sample["device_id"],
+                "sample_id": sample["sample_id"],
+                "reading_id": sample["latest_reading_id"],
+            },
+        ).json()
+        self.assertEqual(profile["temperature_c"], 62.4)
+        self.assertEqual(profile["optical"]["infrared_counts"], 0)
+        self.assertIsNone(profile["electrical_signal_mv"])
+        self.assertEqual(
+            profile["temperatures"],
+            [
+                {"elapsed_ms": 0, "temperature_c": 62.1},
+                {"elapsed_ms": 1000, "temperature_c": None},
+                {"elapsed_ms": 2000, "temperature_c": 62.4},
+            ],
+        )
+
+        retry = self.client.post("/api/live/samples", json=payload)
+        self.assertEqual(retry.json(), sample)
+        conflict = self.client.post(
+            "/api/live/samples", json={**payload, "name": "Another name"}
+        )
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(self.client.get("/api/samples").json(), [sample])
+
+    def test_stale_input_keeps_the_last_reading_without_freshness(self) -> None:
+        reading: ReadingRecord = {
+            **convert_reading(firmware_reading(1, 45.0)),
+            "device_id": "sensor-1",
+            "sample_id": "capture",
+            "processed_at_utc": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+        }
+        with closing(sqlite3.connect(self.database)) as connection:
+            ReadingStore(connection).insert_live(reading)
+
+        live = self.client.get("/api/live").json()
+        self.assertEqual(live["fresh_for_ms"], 0)
+        self.assertEqual(live["latest"]["temperature_c"], 45.0)
+
+    def test_window_excludes_other_devices_and_pre_restart_measurements(self) -> None:
+        self.ingest((40, 70.0), (41, 71.0))
+        self.ingest((10, 30.0), device_id="sensor-2")
+        self.ingest((1, 60.0), (2, 61.0))
+        live = self.client.get("/api/live").json()["latest"]
+        self.assertEqual(live["device_id"], "sensor-1")
+        self.assertEqual(
+            live["temperatures"],
+            [
+                {"elapsed_ms": 0, "temperature_c": 60.0},
+                {"elapsed_ms": 1000, "temperature_c": 61.0},
+            ],
+        )
+        wrong_device = self.client.post(
+            "/api/live/samples",
+            json={
+                "device_id": "sensor-2",
+                "reading_id": live["reading_id"],
+                "name": "Wrong device",
+            },
+        )
+        self.assertEqual(wrong_device.status_code, 404)
+
+    def test_duplicate_requests_create_one_brew_and_retry_after_live_pruning(
+        self,
+    ) -> None:
+        self.ingest((1, 60.0), (2, 61.0))
+        reading_id = self.client.get("/api/live").json()["latest"]["reading_id"]
+        payload = {
+            "device_id": "sensor-1",
+            "reading_id": reading_id,
+            "name": "Saved brew",
+        }
+
+        def save(_: int) -> str:
+            response = self.client.post("/api/live/samples", json=payload)
+            self.assertEqual(response.status_code, 201, response.text)
+            return str(response.json()["sample_id"])
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            sample_ids = list(pool.map(save, range(2)))
+        self.assertEqual(sample_ids[0], sample_ids[1])
+
+        with patch("backend.store_readings.LIVE_RETENTION_READINGS", 2):
+            self.ingest((3, 62.0), (4, 63.0))
+        self.assertEqual(save(0), sample_ids[0])
+        history = self.client.get("/api/samples").json()
+        self.assertEqual(len(history), 1)
+        self.assertEqual(history[0]["reading_count"], 2)
+        expired = self.client.post(
+            "/api/live/samples", json={**payload, "reading_id": reading_id - 1}
+        )
+        self.assertEqual(expired.status_code, 404)
+
+    def test_invalid_save_request_returns_validation_error(self) -> None:
+        response = self.client.post(
+            "/api/live/samples",
+            json={
+                "device_id": "sensor-1",
+                "reading_id": 2**63,
+                "name": "Brew",
+            },
+        )
+        self.assertEqual(response.status_code, 422)
+
+    def test_imported_brews_keep_device_scope_and_support_pinned_profiles(self) -> None:
+        self.ingest((1, 22.1), (2, 22.2), live=False)
+        self.ingest((1, 44.0), device_id="sensor-2", live=False)
+        first = self.client.get("/api/samples", params={"limit": 1}).json()[0]
+        second = self.client.get(
+            "/api/samples", params={"limit": 1, "offset": 1}
+        ).json()[0]
+        self.assertEqual(
+            (first["device_id"], second["device_id"]), ("sensor-2", "sensor-1")
+        )
+        self.assertEqual(second["reading_count"], 2)
+
+        parameters = {
+            "device_id": second["device_id"],
+            "sample_id": second["sample_id"],
+            "reading_id": second["latest_reading_id"] - 1,
+        }
+        pinned = self.client.get("/api/samples/profile", params=parameters).json()
+        self.assertEqual(pinned["temperature_c"], 22.1)
+        self.assertEqual(
+            pinned["temperatures"], [{"elapsed_ms": 0, "temperature_c": 22.1}]
+        )
+        wrong_device = self.client.get(
+            "/api/samples/profile", params={**parameters, "device_id": "sensor-2"}
+        )
+        self.assertEqual(wrong_device.status_code, 404)

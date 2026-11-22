@@ -1,4 +1,4 @@
-"""Sample snapshots and simulated recordings for the Expo coffee sensor app."""
+"""Live readings, saved brew profiles, and demo recordings for Brew."""
 
 import logging
 import os
@@ -11,9 +11,23 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 
-from backend.profiles import SampleProfile, build_sample_profile
-from backend.recordings import RecordingRequest, create_simulated_recording
-from backend.store_readings import ReadingStore, SampleSummary
+from backend.profiles import (
+    LiveReadings,
+    SampleProfile,
+    build_live_readings,
+    build_sample_profile,
+)
+from backend.recordings import (
+    LiveSampleRequest,
+    RecordingRequest,
+    create_simulated_recording,
+)
+from backend.store_readings import (
+    MAX_READING_ID,
+    ReadingStore,
+    SampleSummary,
+    StoredReading,
+)
 
 logger = logging.getLogger(__name__)
 DATABASE_ENV = "COFFEE_DATABASE_PATH"
@@ -23,6 +37,7 @@ DEFAULT_DATABASE_PATH = (
 DATABASE_TIMEOUT_SECONDS = 5
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
+NO_STORE = "no-store"
 Identifier = Annotated[str, Query(min_length=1, pattern=r"\S")]
 
 
@@ -45,20 +60,20 @@ def get_store(request: Request) -> Iterator[ReadingStore]:
 StoreDependency = Annotated[ReadingStore, Depends(get_store)]
 
 
-def get_profile(
+def get_sample_reading(
     device_id: Identifier,
     sample_id: Identifier,
     store: StoreDependency,
-    reading_id: Annotated[int | None, Query(ge=1)] = None,
-) -> SampleProfile:
-    """Build the profile from the requested or latest stored reading."""
+    reading_id: Annotated[int | None, Query(ge=1, le=MAX_READING_ID)] = None,
+) -> StoredReading:
+    """Resolve the shared snapshot for saved metrics and temperatures."""
     stored = store.snapshot(device_id, sample_id, reading_id=reading_id)
     if stored is None:
         raise HTTPException(status_code=404, detail="Coffee sample not found")
-    return build_sample_profile(stored)
+    return stored
 
 
-ProfileDependency = Annotated[SampleProfile, Depends(get_profile)]
+SampleReadingDependency = Annotated[StoredReading, Depends(get_sample_reading)]
 
 
 def create_app(database_path: Path | None = None) -> FastAPI:
@@ -105,9 +120,37 @@ def create_app(database_path: Path | None = None) -> FastAPI:
         return store.list_samples(limit, offset)
 
     @application.get("/api/samples/profile", response_model=SampleProfile)
-    def sample_profile(profile: ProfileDependency, response: Response) -> SampleProfile:
-        response.headers["Cache-Control"] = "no-store"
-        return profile
+    def sample_profile(
+        stored: SampleReadingDependency, store: StoreDependency, response: Response
+    ) -> SampleProfile:
+        response.headers["Cache-Control"] = NO_STORE
+        return build_sample_profile(
+            stored, temperatures=store.sample_temperatures(stored)
+        )
+
+    @application.get("/api/live", response_model=LiveReadings)
+    def live_readings(store: StoreDependency, response: Response) -> LiveReadings:
+        response.headers["Cache-Control"] = NO_STORE
+        return build_live_readings(store.live_window())
+
+    @application.post(
+        "/api/live/samples", response_model=SampleSummary, status_code=201
+    )
+    def save_live_sample(
+        request: LiveSampleRequest, store: StoreDependency
+    ) -> SampleSummary:
+        saved = store.save_live_sample(
+            request.device_id, request.reading_id, request.name
+        )
+        if saved is None:
+            raise HTTPException(
+                status_code=404, detail="This sensor reading has expired."
+            )
+        if saved.display_name != request.name:
+            raise HTTPException(
+                status_code=409, detail="This sensor reading is already saved."
+            )
+        return saved
 
     @application.post("/api/recordings", response_model=SampleSummary, status_code=201)
     def record_sample(

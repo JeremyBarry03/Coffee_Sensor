@@ -1,13 +1,13 @@
-"""Synthetic data for testing. Ideally deleting later if our sensor works."""
+"""Named recording requests and synthetic samples for previewing the app."""
 
 from datetime import UTC, datetime
 from random import Random, SystemRandom
 from typing import Annotated
 from uuid import uuid4
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from backend.store_readings import ReadingStore, SampleSummary
+from backend.store_readings import MAX_READING_ID, ReadingStore, SampleSummary
 from firmware.convert_readings import ReadingRecord, convert_reading
 
 MAX_SAMPLE_NAME_LENGTH = 80
@@ -30,6 +30,13 @@ class RecordingRequest(BaseModel):
             strip_whitespace=True, min_length=1, max_length=MAX_SAMPLE_NAME_LENGTH
         ),
     ]
+
+
+class LiveSampleRequest(RecordingRequest):
+    """Name the live reading that was on screen when the user tapped Save."""
+
+    device_id: Annotated[str, StringConstraints(pattern=r"\S")]
+    reading_id: Annotated[int, Field(ge=1, le=MAX_READING_ID)]
 
 
 def create_simulated_recording(

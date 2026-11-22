@@ -1,10 +1,14 @@
 """Public sample contracts and mapping from validated stored readings."""
 
-from datetime import datetime
+from collections.abc import Sequence
+from datetime import UTC, datetime
 
 from pydantic import BaseModel, ConfigDict
 
-from backend.store_readings import StoredReading
+from backend.store_readings import LiveWindow, StoredReading, TemperaturePoint
+
+LIVE_FRESHNESS_SECONDS = 10
+MILLISECONDS_PER_SECOND = 1000
 
 
 class OpticalProfile(BaseModel):
@@ -19,7 +23,7 @@ class OpticalProfile(BaseModel):
 
 
 class SampleProfile(BaseModel):
-    """Cards and optical bars from the same latest-inserted reading."""
+    """Measurements from one specific reading."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -35,9 +39,34 @@ class SampleProfile(BaseModel):
     temperature_c: float | None
     electrical_signal_mv: float | None
     optical: OpticalProfile
+    temperatures: list[TemperaturePoint]
 
 
-def build_sample_profile(stored: StoredReading) -> SampleProfile:
+class LiveReadings(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    latest: SampleProfile | None
+    fresh_for_ms: int
+
+
+def build_live_readings(window: LiveWindow) -> LiveReadings:
+    if window.latest is None:
+        return LiveReadings(latest=None, fresh_for_ms=0)
+    latest = build_sample_profile(window.latest, temperatures=window.temperatures)
+    age_seconds = max(
+        0.0, (datetime.now(UTC) - latest.processed_at_utc).total_seconds()
+    )
+    return LiveReadings(
+        latest=latest,
+        fresh_for_ms=max(
+            0, int((LIVE_FRESHNESS_SECONDS - age_seconds) * MILLISECONDS_PER_SECOND)
+        ),
+    )
+
+
+def build_sample_profile(
+    stored: StoredReading, *, temperatures: Sequence[TemperaturePoint] = ()
+) -> SampleProfile:
     """Use stored metadata when present and sample ID for older captures."""
     reading = stored.record
     return SampleProfile(
@@ -57,4 +86,5 @@ def build_sample_profile(stored: StoredReading) -> SampleProfile:
         temperature_c=reading["temperature_c"],
         electrical_signal_mv=reading["tds"]["voltage_mv"],
         optical=OpticalProfile(**reading["light"]),
+        temperatures=list(temperatures),
     )

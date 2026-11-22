@@ -1,157 +1,126 @@
 # Coffee Sensor
 
-The repository root is the Expo project for iOS and Android. React Native screens
-and navigation live in `src/app/`, with shared UI in `src/components/`. The Python
-ingestion tools live in `backend/`. The ESP32 sketch and reading converter live
-in `firmware/`.
+The repository root is the Expo project for iOS and Android. Screens and
+navigation live in `src/app/`, shared UI in `src/components/`, and the API and
+ingestion tools in `backend/`. The ESP32 sketch and reading converter live in
+`firmware/`.
 
-## Run the Expo app
+## Run Brew
 
-From the repository root, use a Node.js LTS release supported by Expo SDK 58:
+From the repository root, use a Node.js LTS release supported by Expo SDK 58.
 
 ```powershell
 npm ci
 npx expo start
 ```
 
-Open the QR code with an Expo Go client that supports SDK 58. Keep the phone
-and computer on the same Wi-Fi. On iPhone, sign in to Expo Go and run
-`npx expo login` on the computer with the same Expo account. See the
-[Expo setup guide](https://docs.expo.dev/get-started/start-developing/) for
-details.
+Open the QR code with Expo Go for SDK 58. Keep the phone and computer on the
+same Wi-Fi. On iPhone, sign in to Expo Go and run `npx expo login` on the
+computer with the same account. [Expo setup guide](https://docs.expo.dev/get-started/start-developing/)
 
-The Home screen lists the latest 200 saved samples. Select one to see its
-temperature, electrical signal, and optical profile. Refresh reloads the data;
-missing measurements display as unavailable. Explore still contains the starter
-examples.
+Set `EXPO_PUBLIC_API_URL` in `.env.local` to the PC's LAN address with port 8000
+or a reachable HTTPS API URL. Reload Expo Go after changing it. Expo includes
+this public configuration value in the app bundle.
 
-To try the graphs without sensors, enter a sample name and tap **Record**. The
-server creates a random snapshot, saves it, and the app selects it automatically.
-Each recording gets a unique sample ID even when names repeat. Names are trimmed
-and limited to 80 characters. Record is disabled while a request is in progress.
-The app labels the sample **Simulated** and shows the generated values for UI
-preview. The server saves a UTC recording timestamp and the app displays it in
-the phone's local timezone.
-
-Before starting Expo, copy `.env.example` to `.env.local` and set
-`EXPO_PUBLIC_API_URL` to the PC's LAN address with port 8000 or a reachable hosted
-HTTPS API URL. Reload Expo Go after changing it.
-The API address is public configuration, not a secret.
-
-Run the backend in a second terminal:
+Start FastAPI from the repository root in a second terminal.
 
 ```powershell
+uv sync --locked
 uv run --locked uvicorn backend.main:app --host 0.0.0.0 --port 8000
 ```
 
-The app draws the optical chart with Gifted Charts on Android and iOS.
-The cards and bars use the same JSON profile and refer to the same measurement.
-The app shows loading, connection errors, and an empty state when the database
-has no samples.
-Simulated measurements are created only when Record is requested, not at startup.
+- **Live** shows the sensor temperature, electrical signal, raw optical counts,
+  and a recent temperature trend. **Save sample** captures the reading shown
+  when the form opened.
+- **History** lists the latest 200 saved brews. Tap a brew for its measurements,
+  optical profile, and available temperature history. Pull to refresh the list.
+- **Compare** shows two distinct saved brews side by side and overlays their
+  temperature traces when both have multiple measured temperatures.
 
-## Run the Python tools
+To try the screens without a sensor, use **Create demo sample** on Live. Each
+demo is a single snapshot labeled **Simulated**. Names support up to 80
+characters. Saved dates use the phone's local timezone.
 
-From the repository root:
+The app bundles Figtree with its license in `assets/fonts/OFL.txt`. [Figtree](https://github.com/erikdkennedy/figtree)
 
-```powershell
-uv sync --locked
-uv run --locked python -m backend.store_readings --help
-```
+## Feed Live from the sensor
 
-## Run the sample profile API
-
-The backend prepares a JSON snapshot of one coffee sample with temperature in
-degrees C, electrical signal in mV, and broadband and infrared sensor counts.
-Python owns measurement validation and analytics. Expo owns chart rendering and
-styling in `src/components/optical-chart.tsx`.
-
-Install the locked Python environment and start FastAPI from the repository root:
+Pipe a running serial monitor's firmware JSON Lines into the ingestion command.
+This example uses Arduino CLI. Replace `COM7` with the sensor's actual port. [Arduino CLI monitor](https://docs.arduino.cc/arduino-cli/commands-reference/arduino-cli_monitor)
 
 ```powershell
-uv sync --locked
-uv run --locked uvicorn backend.main:app --reload --port 8000
+arduino-cli monitor --port COM7 --config baudrate=115200 --quiet --raw | uv run --locked python -m backend.store_readings --live --device-id sensor-1 --sample-id live-capture --database data/readings.sqlite3
 ```
 
-Open <http://127.0.0.1:8000/docs> to try the endpoints. Startup creates the
-database directory and readings table if needed. It never seeds sample data.
+Use the same SQLite file for the API and ingestion. The default API database is
+`data/readings.sqlite3`. To use a different file, set `COFFEE_DATABASE_PATH`
+before starting the API and pass the same path to `--database`. Use persistent
+storage when hosting the API.
 
-No environment variables are required. `COFFEE_DATABASE_PATH` optionally selects
-a different SQLite file; the default is `data/readings.sqlite3` under the
-repository root. Set this before starting the API, for example:
+Live follows the device and capture that reported most recently. A reading is
+fresh for up to ten seconds after arrival on the ingestion host. The live
+buffer retains the latest 600 readings. Saving copies the selected reading and
+up to 119 preceding readings from its uninterrupted sensor window into History.
+Retrying the same save returns the same brew.
 
-```powershell
-$env:COFFEE_DATABASE_PATH = 'C:\coffee-data\readings.sqlite3'
-```
-
-Use a persistent path when hosting. The API and ingestion command must point to
-the same database file. To import an existing firmware JSONL capture using the
-default database (replace `readings.jsonl` with your capture's actual path):
+## Import a saved capture
 
 ```powershell
 uv run --locked python -m backend.store_readings --input readings.jsonl --device-id sensor-1 --sample-id brew-001 --database data/readings.sqlite3
 ```
 
-Each capture line must use the existing flat firmware schema: `sequence`,
-`uptime_ms`, `temperature_c`, `broadband_counts`, `infrared_counts`, `gain`,
-`integration_ms`, `raw_adc`, and `voltage_mv`. The importer reuses the converter's
-validation, adds device/sample identity and processing time, and stores each
-accepted line. It logs rejected lines and returns a failing exit status if any
-line is rejected; already accepted lines remain stored.
+Use the flat firmware schema with `sequence`, `uptime_ms`, `temperature_c`,
+`broadband_counts`, `infrared_counts`, `gain`, `integration_ms`, `raw_adc`, and
+`voltage_mv`. The importer validates each line, adds device and sample
+identity and processing time, and commits valid readings. It logs rejected
+lines and returns a failing exit status when any line is rejected.
+
+## API
+
+Open <http://127.0.0.1:8000/docs> to try the endpoints. Startup initializes the
+SQLite tables. A demo is created when requested from the app.
 
 | Endpoint | Returns |
 | --- | --- |
 | `GET /api/health` | Database availability |
-| `POST /api/recordings` | Creates a named simulated snapshot; body: `{"name": "Morning coffee"}`; returns the saved sample with status 201 |
-| `GET /api/samples?limit=50&offset=0` | Sample identities, reading counts, and latest insertion IDs |
-| `GET /api/samples/profile?device_id=sensor-1&sample_id=brew-001` | JSON for the measurement cards and optical values |
+| `GET /api/live` | Latest live profile and remaining freshness in milliseconds |
+| `POST /api/live/samples` | Saves the given `device_id` and live `reading_id` under the supplied `name` |
+| `POST /api/recordings` | Creates a demo from a body such as `{"name": "Morning coffee"}` and returns the saved sample with status 201 |
+| `GET /api/samples?limit=50&offset=0` | Sample identities, reading counts, and latest insertion IDs and timestamps |
+| `GET /api/samples/profile?device_id=sensor-1&sample_id=brew-001` | Measurements and temperature series for a saved brew |
 
-Device and sample IDs are required query parameters on the profile endpoint.
-URL-encode them when building requests. A sample is identified by the pair, so
-the same sample ID on two devices stays separate. Lists are ordered by latest
-insertion, with a default page size of 50 and maximum of 200. Unknown samples
-return 404, invalid parameters 422, and unavailable storage 503.
+A saved sample is identified by the device ID and sample ID together.
+URL-encode both IDs when building requests. The sample list is ordered by
+latest insertion with a default page size of 50 and a maximum of 200.
 
-The profile uses the **latest inserted record**, not an average or the highest
-sequence/uptime. Both cards and both optical channels come from that same record,
-including after a device restart. `display_name` uses the saved name when present,
-otherwise the sample ID. The response also includes
-`reading_id`, `sequence`, `uptime_ms`, and `processed_at_utc` for provenance.
-Processing time is not a sensor capture timestamp.
+The profile defaults to the latest inserted reading. An optional positive
+`reading_id` selects a specific snapshot. An unknown sample or a reading ID
+from another sample returns 404. Invalid parameters return 422 and unavailable
+storage returns 503. Live and saved profile responses use `Cache-Control: no-store`.
 
-Named simulations additionally have `recorded_at_utc` and `is_simulated: true`.
-Names and source metadata are stored in the additive `sample_metadata` table;
-existing captures are preserved. For older imports, `recorded_at_utc` is null
-and the UI labels their processing timestamp as "Saved" instead of "Recorded".
+All snapshot measurements come from the selected reading. Temperature traces
+use device uptime relative to the first retained point and start a new window
+after a sensor restart. Missing temperatures leave gaps. The optical profile
+reports raw sensor counts with gain and integration time. Missing measurements
+display as **Unavailable** and measured zero displays as zero. The firmware can
+omit the electrical signal when temperature is unavailable or above 55 °C.
 
-The profile endpoint accepts an optional positive `reading_id` to select a
-specific snapshot. A reading ID from another device/sample returns 404. Omitting
-it always selects the latest insertion.
+`processed_at_utc` records when the ingestion host handled the reading. Named
+live saves carry the selected reading's arrival time as `recorded_at_utc`.
+Named demos carry their creation time and `is_simulated: true`. Imported
+readings display their processing time with a **Saved** label.
 
-Missing measurements remain JSON `null`; show them as unavailable in the UI.
-The plot labels missing optical values "Unavailable" and measured zero as "0".
-It displays acquisition gain and integration time. These are raw counts and
-electrical measurements, not calibrated coffee strength or TDS. The firmware
-can omit electrical readings when temperature is unavailable or above 55 C;
-the API does not substitute an older electrical reading.
-
-Profile responses are marked `no-store`.
-
-For phone testing, bind Uvicorn with `--host 0.0.0.0` and use a backend address
-reachable from the phone. Phone `localhost` refers to the phone itself.
-Expo's development server and FastAPI run as separate processes.
-
-## Backend verification
-
-Use the interactive API docs at `/docs` to exercise the endpoints against your
-recordings. Automated recording tests use temporary databases, not app data.
+## Verification
 
 ```powershell
+npx expo lint
+npx tsc --noEmit
 uv run --locked python -m unittest discover -s backend -v
 uv run --locked ruff check backend
 uv run --locked ruff format --check backend
 uv run --locked mypy backend --explicit-package-bases --ignore-missing-imports --check-untyped-defs
 ```
 
-`uv sync --locked --no-dev` installs only runtime dependencies for deployment.
-Use Uvicorn without `--reload` outside development.
+Backend tests use temporary databases. `uv sync --locked --no-dev` installs
+only runtime dependencies for deployment. Use Uvicorn without `--reload`
+outside development.
