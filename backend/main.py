@@ -18,6 +18,7 @@ from backend.profiles import (
     build_sample_profile,
 )
 from backend.recordings import (
+    BluetoothSampleRequest,
     LiveSampleRequest,
     RecordingRequest,
     create_simulated_recording,
@@ -146,6 +147,23 @@ def create_app(database_path: Path | None = None) -> FastAPI:
             raise HTTPException(
                 status_code=404, detail="This sensor reading has expired."
             )
+        if saved.display_name != request.name:
+            raise HTTPException(
+                status_code=409, detail="This sensor reading is already saved."
+            )
+        return saved
+
+    @application.post(
+        "/api/bluetooth/samples", response_model=SampleSummary, status_code=201
+    )
+    def save_bluetooth_sample(
+        request: BluetoothSampleRequest, store: StoreDependency
+    ) -> SampleSummary:
+        try:
+            reading = request.to_record()
+        except (ValueError, OverflowError) as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+        saved = store.save_bluetooth_sample(reading, request.name)
         if saved.display_name != request.name:
             raise HTTPException(
                 status_code=409, detail="This sensor reading is already saved."

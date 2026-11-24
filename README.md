@@ -1,6 +1,6 @@
 # Coffee Sensor
 
-The repository root is the Expo project for iOS and Android. Screens and
+The repository root is the Expo project for iOS. Screens and
 navigation live in `src/app/`, shared UI in `src/components/`, and the API and
 ingestion tools in `backend/`. The ESP32 sketch and reading converter live in
 `firmware/`.
@@ -14,7 +14,8 @@ npm ci
 npx expo start
 ```
 
-Open the QR code with Expo Go for SDK 58. Keep the phone and computer on the
+Press `s` in the Expo terminal if needed to switch to Expo Go, then open the QR
+code with Expo Go for SDK 58. Keep the phone and computer on the
 same Wi-Fi. On iPhone, sign in to Expo Go and run `npx expo login` on the
 computer with the same account. [Expo setup guide](https://docs.expo.dev/get-started/start-developing/)
 
@@ -43,9 +44,32 @@ characters. Saved dates use the phone's local timezone.
 
 The app bundles Figtree with its license in `assets/fonts/OFL.txt`. [Figtree](https://github.com/erikdkennedy/figtree)
 
+## Connect a sensor over Bluetooth
+
+Set the four GPIO constants in `firmware/coffee_sensor/coffee_sensor.ino` to
+match the wiring, then upload the sketch to the ESP32-C3. The board advertises
+as **Coffee Sensor** and sends readings after sensor initialization succeeds.
+
+On a Mac with Xcode set up, connect a physical iPhone and run from the repo root:
+
+```powershell
+npm ci
+npx expo run:ios --device
+```
+
+Select the iPhone when prompted and set up Xcode signing if required. See
+[Expo's local iOS build guide](https://docs.expo.dev/guides/local-app-development/).
+Open **Live**, tap **Connect sensor**, and grant the Bluetooth permission when
+prompted. Brew connects to the first nearby board advertising the Coffee
+Sensor service. The phone can receive readings directly from the ESP32
+without running FastAPI. Tap **Disconnect sensor** to return to the USB feed.
+While connected, tap **Save sample** to upload the selected Bluetooth reading
+to History. Live Bluetooth display works without FastAPI, and saving requires
+the configured API to be reachable. Expo Go supports the USB feed and demos.
+
 ## Feed Live from the sensor
 
-Pipe a running serial monitor's firmware JSON Lines into the ingestion command.
+For USB, pipe a running serial monitor's firmware JSON Lines into the ingestion command.
 This example uses Arduino CLI. Replace `COM7` with the sensor's actual port. [Arduino CLI monitor](https://docs.arduino.cc/arduino-cli/commands-reference/arduino-cli_monitor)
 
 ```powershell
@@ -85,6 +109,7 @@ SQLite tables. A demo is created when requested from the app.
 | `GET /api/health` | Database availability |
 | `GET /api/live` | Latest live profile and remaining freshness in milliseconds |
 | `POST /api/live/samples` | Saves the given `device_id` and live `reading_id` under the supplied `name` |
+| `POST /api/bluetooth/samples` | Saves one phone-captured reading from `name`, `device_id`, `received_at`, and the flat firmware fields in `reading` |
 | `POST /api/recordings` | Creates a demo from a body such as `{"name": "Morning coffee"}` and returns the saved sample with status 201 |
 | `GET /api/samples?limit=50&offset=0` | Sample identities, reading counts, and latest insertion IDs and timestamps |
 | `GET /api/samples/profile?device_id=sensor-1&sample_id=brew-001` | Measurements and temperature series for a saved brew |
@@ -115,6 +140,7 @@ readings display their processing time with a **Saved** label.
 ```powershell
 npx expo lint
 npx tsc --noEmit
+node --test tests/bluetooth-reading.test.mjs
 uv run --locked python -m unittest discover -s backend -v
 uv run --locked ruff check backend
 uv run --locked ruff format --check backend

@@ -5,10 +5,10 @@ import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
 import { BREW_MEASUREMENTS, formatMeasurement, type Measurement } from '~/features/brews/presentation';
 import { useTheme } from '~/hooks/use-theme';
-import type { SampleProfile } from '~/services/coffee-api';
+import type { BrewMeasurements } from '~/services/coffee-api';
 
 interface MeasurementTableProps {
-  profiles: readonly (SampleProfile | null)[];
+  profiles: readonly (BrewMeasurements | null)[];
   measurements?: readonly Measurement[];
   headings?: readonly ReactNode[];
 }

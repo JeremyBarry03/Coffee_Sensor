@@ -195,6 +195,17 @@ class ReadingStore:
         with self._connection:
             return self._insert_named_sample([reading], name, is_simulated=True)
 
+    def save_bluetooth_sample(self, reading: ReadingRecord, name: str) -> SampleSummary:
+        """Commit a phone-captured snapshot once, including across concurrent retries."""
+        with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            existing = self.list_samples(
+                1, 0, sample=(reading["device_id"], reading["sample_id"])
+            )
+            if existing:
+                return existing[0]
+            return self._insert_named_sample([reading], name, is_simulated=False)
+
     def _insert_named_sample(
         self, readings: Sequence[ReadingRecord], name: str, *, is_simulated: bool
     ) -> SampleSummary:

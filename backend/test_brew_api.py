@@ -83,6 +83,51 @@ class BrewApiTests(TestCase):
         self.assertIsNone(history[1]["recorded_at_utc"])
         self.assertIsNotNone(history[1]["latest_processed_at_utc"])
 
+    def test_bluetooth_save_persists_the_snapshot_for_history(self) -> None:
+        payload = {
+            "device_id": "sensor-1",
+            "received_at": "2026-11-24T15:00:00Z",
+            "name": " Bluetooth brew ",
+            "reading": firmware_reading(7, 29.4),
+        }
+        route = "/api/bluetooth/samples"
+        first = self.client.post(route, json=payload)
+        self.assertEqual(first.status_code, 201, first.text)
+        saved = first.json()
+        self.assertEqual(saved["recorded_at_utc"], "2026-11-24T15:00:00+00:00")
+        self.assertFalse(saved["is_simulated"])
+        self.assertEqual(saved["reading_count"], 1)
+        self.assertEqual(self.client.post(route, json=payload).json(), saved)
+        conflict = self.client.post(route, json={**payload, "name": "Another brew"})
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(self.client.get("/api/samples").json(), [saved])
+        self.assertIsNone(self.client.get("/api/live").json()["latest"])
+
+        profile = self.client.get(
+            "/api/samples/profile",
+            params={"device_id": saved["device_id"], "sample_id": saved["sample_id"]},
+        ).json()
+        self.assertEqual(profile["display_name"], "Bluetooth brew")
+        self.assertEqual(profile["temperature_c"], 29.4)
+        self.assertEqual(profile["optical"]["infrared_counts"], 0)
+
+    def test_bluetooth_save_rejects_invalid_readings(self) -> None:
+        payload = {
+            "device_id": "sensor-1",
+            "received_at": "2026-11-24T15:00:00Z",
+            "name": "Bluetooth brew",
+        }
+        for reading in (
+            firmware_reading(7, 126.0),
+            {**firmware_reading(7, 29.4), "sequence": 1 << 64},
+        ):
+            with self.subTest(reading=reading):
+                response = self.client.post(
+                    "/api/bluetooth/samples", json={**payload, "reading": reading}
+                )
+                self.assertEqual(response.status_code, 422)
+        self.assertEqual(self.client.get("/api/samples").json(), [])
+
     def test_live_save_pins_the_displayed_reading_and_preceding_nulls(self) -> None:
         self.ingest((1, 62.1), (2, None), (3, 62.4))
         live = self.client.get("/api/live").json()

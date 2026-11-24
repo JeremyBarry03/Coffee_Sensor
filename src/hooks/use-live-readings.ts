@@ -6,13 +6,14 @@ import { getLiveReadings, type SampleProfile } from '~/services/coffee-api';
 
 const POLL_INTERVAL_MS = 2000;
 
-export function useLiveReadings() {
+export function useLiveReadings(enabled = true) {
   const [latest, setLatest] = useState<SampleProfile | null>(null);
   const [fresh, setFresh] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
+      if (!enabled) return;
       let session: AbortController | null = null;
       let pollTimer: ReturnType<typeof setTimeout> | undefined;
       let freshnessTimer: ReturnType<typeof setTimeout> | undefined;
@@ -68,7 +69,7 @@ export function useLiveReadings() {
         appState.remove();
         pause();
       };
-    }, []),
+    }, [enabled]),
   );
 
   return { latest, fresh, error };

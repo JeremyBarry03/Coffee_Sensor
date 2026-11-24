@@ -3,14 +3,15 @@
 from datetime import UTC, datetime
 from random import Random, SystemRandom
 from typing import Annotated
-from uuid import uuid4
+from uuid import NAMESPACE_URL, uuid4, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 from backend.store_readings import MAX_READING_ID, ReadingStore, SampleSummary
 from firmware.convert_readings import ReadingRecord, convert_reading
 
 MAX_SAMPLE_NAME_LENGTH = 80
+MAX_FIRMWARE_COUNTER = (1 << 32) - 1
 SIMULATED_DEVICE_ID = "simulator"
 SIMULATED_TEMPERATURE_RANGE_C = (20.0, 55.0)
 SIMULATED_VOLTAGE_RANGE_MV = (200.0, 2000.0)
@@ -37,6 +38,36 @@ class LiveSampleRequest(RecordingRequest):
 
     device_id: Annotated[str, StringConstraints(pattern=r"\S")]
     reading_id: Annotated[int, Field(ge=1, le=MAX_READING_ID)]
+
+
+class BluetoothSampleRequest(RecordingRequest):
+    """Save the firmware snapshot received by the phone."""
+
+    device_id: Annotated[
+        str, StringConstraints(pattern=r"\S", strip_whitespace=True, max_length=128)
+    ]
+    received_at: AwareDatetime
+    reading: dict[str, object]
+
+    def to_record(self) -> ReadingRecord:
+        converted = convert_reading(self.reading)
+        tds = converted["tds"]
+        for field, value in (
+            ("sequence", converted["sequence"]),
+            ("uptime_ms", converted["uptime_ms"]),
+            ("raw_adc", tds["raw_adc"]),
+            ("voltage_mv", tds["voltage_mv"]),
+        ):
+            if value is not None and value > MAX_FIRMWARE_COUNTER:
+                raise ValueError(f"{field} exceeds the firmware range")
+        captured_at = self.received_at.astimezone(UTC).isoformat()
+        snapshot = f"{captured_at}/{converted['sequence']}/{converted['uptime_ms']}"
+        return {
+            **converted,
+            "device_id": f"ble:{self.device_id}",
+            "sample_id": str(uuid5(NAMESPACE_URL, f"urn:brew:bluetooth:{snapshot}")),
+            "processed_at_utc": captured_at,
+        }
 
 
 def create_simulated_recording(

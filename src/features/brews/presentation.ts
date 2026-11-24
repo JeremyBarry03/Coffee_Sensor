@@ -1,4 +1,4 @@
-import type { SampleIdentity, SampleProfile, SampleSummary } from '~/services/coffee-api';
+import type { BrewMeasurements, SampleIdentity, SampleSummary } from '~/services/coffee-api';
 
 const TEMPERATURE_DECIMAL = new Intl.NumberFormat(undefined, {
   minimumFractionDigits: 1,
@@ -19,7 +19,7 @@ const BREW_DATE = new Intl.DateTimeFormat(undefined, {
 const BREW_TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 export const TEMPERATURE_MEASUREMENT = {
-  key: 'temperature', label: 'Temperature', value: (brew: SampleProfile) => brew.temperature_c, unit: '°C',
+  key: 'temperature', label: 'Temperature', value: (brew: BrewMeasurements) => brew.temperature_c, unit: '°C',
 } as const;
 
 export const OPTICAL_MEASUREMENTS = [
@@ -40,19 +40,19 @@ export const OPTICAL_MEASUREMENTS = [
 export const BREW_MEASUREMENTS = [...OPTICAL_MEASUREMENTS, TEMPERATURE_MEASUREMENT] as const;
 
 export const ELECTRICAL_MEASUREMENT = {
-  key: 'electrical', label: 'Electrical signal', value: (brew: SampleProfile) => brew.electrical_signal_mv, unit: 'mV',
+  key: 'electrical', label: 'Electrical signal', value: (brew: BrewMeasurements) => brew.electrical_signal_mv, unit: 'mV',
 } as const;
 
 export const OPTICAL_CHANNELS = [
-  { key: 'broadband', label: 'Broadband', value: (brew: SampleProfile) => brew.optical.broadband_counts, unit: 'counts' },
-  { key: 'infrared', label: 'Infrared', value: (brew: SampleProfile) => brew.optical.infrared_counts, unit: 'counts' },
+  { key: 'broadband', label: 'Broadband', value: (brew: BrewMeasurements) => brew.optical.broadband_counts, unit: 'counts' },
+  { key: 'infrared', label: 'Infrared', value: (brew: BrewMeasurements) => brew.optical.infrared_counts, unit: 'counts' },
 ] as const;
 
 export const SENSOR_MEASUREMENTS = [ELECTRICAL_MEASUREMENT, ...OPTICAL_CHANNELS] as const;
 
 export type Measurement = (typeof BREW_MEASUREMENTS)[number] | (typeof SENSOR_MEASUREMENTS)[number];
 
-function demoLightFraction(brew: SampleProfile): number | null {
+function demoLightFraction(brew: BrewMeasurements): number | null {
   if (!brew.is_simulated) return null;
   const counts = brew.optical.broadband_counts;
   // The existing demo generator uses 20,000 counts as its upper limit.
@@ -60,7 +60,7 @@ function demoLightFraction(brew: SampleProfile): number | null {
   return counts === null ? null : counts / 20_000;
 }
 
-function demoStrengthFraction(brew: SampleProfile): number | null {
+function demoStrengthFraction(brew: BrewMeasurements): number | null {
   const light = demoLightFraction(brew);
   // Preview values from 1.00% to 1.60% TDS, using a fictional relationship.
   return light === null ? null : 0.01 + (1 - light) * 0.006;
@@ -70,7 +70,7 @@ export function formatTemperatureValue(temperatureC: number): string {
   return TEMPERATURE_DECIMAL.format(temperatureC);
 }
 
-export function formatMeasurement(brew: SampleProfile | null, measurement: Measurement): string {
+export function formatMeasurement(brew: BrewMeasurements | null, measurement: Measurement): string {
   if (!brew) return '—';
   const value = measurement.value(brew);
   if ('format' in measurement) {

@@ -7,15 +7,19 @@ import { ThemedText } from '~/components/themed-text';
 import { Fonts, MIN_TOUCH_HEIGHT, Spacing } from '~/constants/theme';
 import { formatMeasurement, TEMPERATURE_MEASUREMENT } from '~/features/brews/presentation';
 import { useTheme } from '~/hooks/use-theme';
+import type { BluetoothCapture } from '~/services/bluetooth-reading';
 import {
   createRecording,
   MAX_SAMPLE_NAME_LENGTH,
+  saveBluetoothSample,
   saveLiveSample,
   type SampleProfile,
   type SampleSummary,
 } from '~/services/coffee-api';
 
-export type BrewToSave = { kind: 'reading'; profile: SampleProfile } | { kind: 'demo' };
+export type BrewToSave = { kind: 'reading'; profile: SampleProfile }
+  | { kind: 'bluetooth'; capture: BluetoothCapture }
+  | { kind: 'demo' };
 
 interface SaveBrewSheetProps {
   brew: BrewToSave;
@@ -30,6 +34,7 @@ export function SaveBrewSheet({ brew, onClose, onSaved }: SaveBrewSheetProps) {
   const [saving, setSaving] = useState(false);
   const request = useRef<AbortController | null>(null);
   const demo = brew.kind === 'demo';
+  const reading = brew.kind === 'bluetooth' ? brew.capture.reading : brew.kind === 'reading' ? brew.profile : null;
 
   useEffect(() => () => request.current?.abort(), []);
 
@@ -41,9 +46,18 @@ export function SaveBrewSheet({ brew, onClose, onSaved }: SaveBrewSheetProps) {
     setError(null);
 
     try {
-      const saved = brew.kind === 'reading'
-        ? await saveLiveSample(brew.profile, name, controller.signal)
-        : await createRecording(name, controller.signal);
+      let saved: SampleSummary;
+      switch (brew.kind) {
+        case 'reading':
+          saved = await saveLiveSample(brew.profile, name, controller.signal);
+          break;
+        case 'bluetooth':
+          saved = await saveBluetoothSample(brew.capture, name, controller.signal);
+          break;
+        case 'demo':
+          saved = await createRecording(name, controller.signal);
+          break;
+      }
       if (!controller.signal.aborted) onSaved(saved);
     } catch (requestError) {
       if (!controller.signal.aborted) {
@@ -59,8 +73,8 @@ export function SaveBrewSheet({ brew, onClose, onSaved }: SaveBrewSheetProps) {
     <BrewSheet title={demo ? 'Create demo sample' : 'Save sample'} onClose={onClose}>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.form}>
         <ThemedText themeColor="textSecondary">
-          {brew.kind === 'reading'
-            ? `Selected temperature · ${formatMeasurement(brew.profile, TEMPERATURE_MEASUREMENT)}`
+          {reading
+            ? `Selected temperature · ${formatMeasurement(reading, TEMPERATURE_MEASUREMENT)}`
             : 'This sample will use simulated readings.'}
         </ThemedText>
         <View style={styles.field}>

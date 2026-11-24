@@ -1,5 +1,7 @@
 /** Requests and contracts for the coffee sensor API. */
 
+import type { BluetoothCapture } from './bluetooth-reading';
+
 export interface SampleIdentity {
   device_id: string;
   sample_id: string;
@@ -42,15 +44,13 @@ export interface SampleProfile extends SampleIdentity {
   temperatures?: TemperaturePoint[];
 }
 
+export type BrewMeasurements = Pick<SampleProfile,
+  'is_simulated' | 'temperature_c' | 'electrical_signal_mv' | 'optical'
+>;
+
 export interface LiveReadings {
   latest: SampleProfile | null;
   fresh_for_ms: number;
-}
-
-interface NamedSampleBody {
-  name: string;
-  device_id?: string;
-  reading_id?: number;
 }
 
 class CoffeeApiError extends Error {
@@ -113,9 +113,9 @@ export function getSampleProfile(sample: SampleReference, signal: AbortSignal): 
   return requestJson(`/api/samples/profile?${query}`, signal);
 }
 
-function postNamedSample(
+function postNamedSample<T extends { name: string }>(
   path: string,
-  payload: NamedSampleBody,
+  payload: T,
   signal: AbortSignal,
 ): Promise<SampleSummary> {
   return requestJson(path, signal, {
@@ -131,6 +131,33 @@ export function createRecording(name: string, signal: AbortSignal): Promise<Samp
 
 export function getLiveReadings(signal: AbortSignal): Promise<LiveReadings> {
   return requestJson('/api/live', signal, {}, LIVE_REQUEST_TIMEOUT_MS);
+}
+
+export async function saveBluetoothSample(
+  { deviceId, receivedAt, reading }: BluetoothCapture,
+  name: string,
+  signal: AbortSignal,
+): Promise<SampleSummary> {
+  try {
+    return await postNamedSample('/api/bluetooth/samples', {
+      name,
+      device_id: deviceId,
+      received_at: receivedAt,
+      reading: {
+        sequence: reading.sequence,
+        uptime_ms: reading.uptime_ms,
+        temperature_c: reading.temperature_c,
+        ...reading.optical,
+        raw_adc: reading.raw_adc,
+        voltage_mv: reading.electrical_signal_mv,
+      },
+    }, signal);
+  } catch (error) {
+    if (error instanceof CoffeeApiError && error.status === 409) {
+      throw new Error('This reading is already in Brew history.');
+    }
+    throw error;
+  }
 }
 
 export async function saveLiveSample(

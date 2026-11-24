@@ -3,14 +3,19 @@
     "name": "Brew",
     "slug": "Brew",
     "version": "1.0.0",
-    "platforms": ["ios", "android"],
+    "platforms": ["ios"],
     "orientation": "portrait",
     "scheme": "mobile",
     "userInterfaceStyle": "automatic",
-    "android": {
-      "predictiveBackGestureEnabled": false
-    },
-    "plugins": ["expo-router"],
+    "plugins": [
+      "expo-router",
+      [
+        "react-native-ble-plx",
+        {
+          "bluetoothAlwaysPermission": "Allow Brew to receive readings from your coffee sensor."
+        }
+      ]
+    ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
