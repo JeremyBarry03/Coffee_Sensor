@@ -4,11 +4,10 @@ import Svg, { Line, Rect } from 'react-native-svg';
 import { ChartLegend } from './chart-legend';
 import { ThemedText } from '~/components/themed-text';
 import { BODY_LINE_HEIGHT, Spacing } from '~/constants/theme';
-import { formatMeasurement, MEASUREMENTS } from '~/features/brews/presentation';
+import { formatMeasurement, OPTICAL_CHANNELS } from '~/features/brews/presentation';
 import { useTheme } from '~/hooks/use-theme';
 import type { SampleProfile } from '~/services/coffee-api';
 
-const OPTICAL_CHANNELS = MEASUREMENTS.filter(({ unit }) => unit === 'counts');
 const GRID_INTERVALS = 3;
 const MIN_PLOT_HEIGHT = 136;
 const PLOT_WIDTH = 240;

@@ -5,14 +5,13 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { BrewLoadStatus } from '~/components/brew/load-status';
 import { MeasurementTable } from '~/components/brew/measurement-table';
 import { BrewScreen, brewScreenStyles } from '~/components/brew/screen';
+import { SensorDetails } from '~/components/brew/sensor-details';
 import { hasTemperatureTrend, TemperatureTrend } from '~/components/brew/temperature-trend';
 import OpticalChart from '~/components/optical-chart';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { formatBrewDate, MEASUREMENTS } from '~/features/brews/presentation';
+import { ELECTRICAL_MEASUREMENT, formatBrewDate } from '~/features/brews/presentation';
 import { useSampleProfile } from '~/hooks/use-brew-request';
-
-const SNAPSHOT_MEASUREMENTS = MEASUREMENTS.slice(0, 2);
 
 export default function BrewDetailScreen() {
   const { deviceId, sampleId, readingId } = useLocalSearchParams();
@@ -41,8 +40,11 @@ export default function BrewDetailScreen() {
               {brew.recorded_at_utc ? 'Recorded ' : 'Saved '}
               {formatBrewDate(brew.recorded_at_utc ?? brew.processed_at_utc)}
             </ThemedText>
-            <MeasurementTable profiles={[brew]} measurements={SNAPSHOT_MEASUREMENTS} />
-            <OpticalChart optical={brew.optical} />
+            <MeasurementTable profiles={[brew]} />
+            <SensorDetails>
+              <OpticalChart optical={brew.optical} />
+              <MeasurementTable profiles={[brew]} measurements={[ELECTRICAL_MEASUREMENT]} />
+            </SensorDetails>
             {hasTemperatureTrend(temperatures) ? (
               <View style={styles.plot}>
                 <ThemedText type="section" accessibilityRole="header">Temperature over time</ThemedText>

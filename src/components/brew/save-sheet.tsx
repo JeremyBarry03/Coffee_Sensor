@@ -5,7 +5,7 @@ import { BrewButton } from './button';
 import { BrewSheet } from './sheet';
 import { ThemedText } from '~/components/themed-text';
 import { Fonts, MIN_TOUCH_HEIGHT, Spacing } from '~/constants/theme';
-import { formatMeasurement, MEASUREMENTS } from '~/features/brews/presentation';
+import { formatMeasurement, TEMPERATURE_MEASUREMENT } from '~/features/brews/presentation';
 import { useTheme } from '~/hooks/use-theme';
 import {
   createRecording,
@@ -60,7 +60,7 @@ export function SaveBrewSheet({ brew, onClose, onSaved }: SaveBrewSheetProps) {
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.form}>
         <ThemedText themeColor="textSecondary">
           {brew.kind === 'reading'
-            ? `Selected temperature · ${formatMeasurement(brew.profile, MEASUREMENTS[0])}`
+            ? `Selected temperature · ${formatMeasurement(brew.profile, TEMPERATURE_MEASUREMENT)}`
             : 'This sample will use simulated readings.'}
         </ThemedText>
         <View style={styles.field}>

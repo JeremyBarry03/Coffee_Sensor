@@ -7,11 +7,12 @@ import { BrewLoadStatus } from '~/components/brew/load-status';
 import { MeasurementTable } from '~/components/brew/measurement-table';
 import { OpticalComparisonChart } from '~/components/brew/optical-comparison-chart';
 import { BrewScreen } from '~/components/brew/screen';
+import { SensorDetails } from '~/components/brew/sensor-details';
 import { BrewSheet } from '~/components/brew/sheet';
 import { hasTemperatureTrend, TemperatureTrend } from '~/components/brew/temperature-trend';
 import { ThemedText } from '~/components/themed-text';
 import { MIN_TOUCH_HEIGHT, Spacing } from '~/constants/theme';
-import { sampleKey } from '~/features/brews/presentation';
+import { sampleKey, SENSOR_MEASUREMENTS } from '~/features/brews/presentation';
 import { useBrewRequest, useSampleProfile } from '~/hooks/use-brew-request';
 import { useTheme } from '~/hooks/use-theme';
 import { getSamples, type SampleSummary } from '~/services/coffee-api';
@@ -104,15 +105,16 @@ export default function CompareScreen() {
               if (secondBrew.error) secondBrew.refresh();
             }}
           />
-          {settingsDiffer ? (
-            <ThemedText type="small" themeColor="textSecondary">These brews used different optical settings.</ThemedText>
-          ) : null}
           {firstProfile && secondProfile ? (
             <View style={styles.charts}>
-              <View style={styles.chartSection}>
+              <SensorDetails>
+                <MeasurementTable profiles={[firstProfile, secondProfile]} measurements={SENSOR_MEASUREMENTS} />
+                {settingsDiffer ? (
+                  <ThemedText type="small" themeColor="textSecondary">These brews used different optical settings.</ThemedText>
+                ) : null}
                 <ThemedText type="section" accessibilityRole="header">Optical counts</ThemedText>
                 <OpticalComparisonChart brews={[firstProfile, secondProfile]} />
-              </View>
+              </SensorDetails>
               <View style={styles.chartSection}>
                 <ThemedText type="section" accessibilityRole="header">Temperature over time</ThemedText>
                 {canPlot ? (

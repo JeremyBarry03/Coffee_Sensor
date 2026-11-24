@@ -5,16 +5,15 @@ import { BrewButton } from '~/components/brew/button';
 import { MeasurementTable } from '~/components/brew/measurement-table';
 import { SaveBrewSheet, type BrewToSave } from '~/components/brew/save-sheet';
 import { BrewScreen } from '~/components/brew/screen';
+import { SensorDetails } from '~/components/brew/sensor-details';
 import { TemperatureDial } from '~/components/brew/temperature-dial';
 import { hasTemperatureTrend, TemperatureTrend } from '~/components/brew/temperature-trend';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { formatReadingTime, MEASUREMENTS } from '~/features/brews/presentation';
+import { formatReadingTime, OPTICAL_MEASUREMENTS, SENSOR_MEASUREMENTS } from '~/features/brews/presentation';
 import { useLiveReadings } from '~/hooks/use-live-readings';
 import { useTheme } from '~/hooks/use-theme';
 import type { SampleSummary } from '~/services/coffee-api';
-
-const SUPPORTING_MEASUREMENTS = MEASUREMENTS.slice(1);
 
 export default function LiveScreen() {
   const theme = useTheme();
@@ -42,7 +41,7 @@ export default function LiveScreen() {
       <View style={styles.dial}>
         <TemperatureDial temperatureC={latest?.temperature_c ?? null} />
       </View>
-      <MeasurementTable profiles={[latest]} measurements={SUPPORTING_MEASUREMENTS} />
+      <MeasurementTable profiles={[latest]} measurements={OPTICAL_MEASUREMENTS} />
       {hasTemperatureTrend(temperatures) ? (
         <View style={styles.trend}>
           <TemperatureTrend series={[{ label: 'Live reading', points: temperatures }]} />
@@ -65,6 +64,11 @@ export default function LiveScreen() {
           <BrewButton title="Create demo sample" tone="quiet" onPress={() => openSaveSheet({ kind: 'demo' })} />
         ) : null}
       </View>
+      {latest ? (
+        <SensorDetails>
+          <MeasurementTable profiles={[latest]} measurements={SENSOR_MEASUREMENTS} />
+        </SensorDetails>
+      ) : null}
       {brewToSave ? (
         <SaveBrewSheet
           brew={brewToSave}

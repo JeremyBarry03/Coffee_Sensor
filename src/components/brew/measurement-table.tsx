@@ -3,7 +3,7 @@ import { StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { formatMeasurement, MEASUREMENTS, type Measurement } from '~/features/brews/presentation';
+import { BREW_MEASUREMENTS, formatMeasurement, type Measurement } from '~/features/brews/presentation';
 import { useTheme } from '~/hooks/use-theme';
 import type { SampleProfile } from '~/services/coffee-api';
 
@@ -15,7 +15,7 @@ interface MeasurementTableProps {
 
 export function MeasurementTable({
   profiles,
-  measurements = MEASUREMENTS,
+  measurements = BREW_MEASUREMENTS,
   headings,
 }: MeasurementTableProps) {
   const theme = useTheme();
@@ -36,19 +36,22 @@ export function MeasurementTable({
       ) : null}
       <View style={[styles.table, rowBorder]}>
         {measurements.map((measurement) => (
-          <View key={measurement.key} style={[styles.row, rowBorder, stackLabel && styles.stacked]}>
-            <ThemedText style={!stackLabel && (comparison ? styles.labelColumn : styles.singleLabel)}>
-              {measurement.label}
-            </ThemedText>
-            <View style={[styles.values, !comparison && styles.singleValueCell]}>
-              {profiles.map((profile, index) => (
-                <ThemedText
-                  key={index}
-                  style={[styles.value, !comparison && styles.singleValue]}>
-                  {formatMeasurement(profile, measurement)}
-                </ThemedText>
-              ))}
+          <View key={measurement.key} style={[styles.row, rowBorder]}>
+            <View style={[styles.cells, stackLabel && styles.stacked]}>
+              <ThemedText style={!stackLabel && styles.labelColumn}>{measurement.label}</ThemedText>
+              <View style={[styles.values, !comparison && styles.singleValueCell]}>
+                {profiles.map((profile, index) => (
+                  <ThemedText
+                    key={index}
+                    style={[styles.value, !comparison && styles.singleValue]}>
+                    {formatMeasurement(profile, measurement)}
+                  </ThemedText>
+                ))}
+              </View>
             </View>
+            {'description' in measurement ? (
+              <ThemedText type="small" themeColor="textSecondary">{measurement.description}</ThemedText>
+            ) : null}
           </View>
         ))}
       </View>
@@ -60,17 +63,15 @@ const styles = StyleSheet.create({
   table: { borderTopWidth: StyleSheet.hairlineWidth },
   headings: { flexDirection: 'row', marginBottom: Spacing.lg, gap: Spacing.sm },
   row: {
-    alignItems: 'center',
-    flexDirection: 'row',
     borderBottomWidth: StyleSheet.hairlineWidth,
     paddingVertical: Spacing.sm,
-    gap: Spacing.sm,
+    gap: Spacing.xs,
   },
+  cells: { alignItems: 'center', flexDirection: 'row', gap: Spacing.sm },
   stacked: { flexDirection: 'column', alignItems: 'stretch', gap: Spacing.xs },
   labelColumn: { flex: 1 },
   values: { flex: 2, flexDirection: 'row', gap: Spacing.sm },
   value: { flex: 1 },
-  singleLabel: { flex: 1 },
   singleValueCell: { flex: 1 },
   singleValue: { textAlign: 'right' },
 });

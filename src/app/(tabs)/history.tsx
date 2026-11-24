@@ -1,13 +1,14 @@
 import { Link } from 'expo-router';
 import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 
+import { BrewHistoryChart } from '~/components/brew/history-chart';
 import { BrewListRow } from '~/components/brew/list-row';
 import { BrewLoadStatus } from '~/components/brew/load-status';
 import { BrewHeading, brewScreenStyles } from '~/components/brew/screen';
 import { ThemedText } from '~/components/themed-text';
 import { ThemedView } from '~/components/themed-view';
 import { Spacing } from '~/constants/theme';
-import { sampleKey } from '~/features/brews/presentation';
+import { brewDetailHref, sampleKey } from '~/features/brews/presentation';
 import { useBrewRequest } from '~/hooks/use-brew-request';
 import { useTheme } from '~/hooks/use-theme';
 import { getSamples } from '~/services/coffee-api';
@@ -28,6 +29,7 @@ export default function HistoryScreen() {
           <View style={styles.heading}>
             <BrewHeading>Brew history</BrewHeading>
             <BrewLoadStatus loading={data === null && loading} error={error} onRetry={refresh} />
+            {data ? <BrewHistoryChart samples={data} /> : null}
           </View>
         }
         ListEmptyComponent={data?.length === 0 && !error ? (
@@ -35,10 +37,7 @@ export default function HistoryScreen() {
         ) : undefined}
         renderItem={({ item }) => (
           <Link
-            href={{
-              pathname: '/brew',
-              params: { deviceId: item.device_id, sampleId: item.sample_id, readingId: String(item.latest_reading_id) },
-            }}
+            href={brewDetailHref(item, item.latest_reading_id)}
             asChild>
             <Pressable
               accessibilityRole="link"
@@ -53,5 +52,5 @@ export default function HistoryScreen() {
 }
 
 const styles = StyleSheet.create({
-  heading: { marginBottom: Spacing.md },
+  heading: { gap: Spacing.md, marginBottom: Spacing.md },
 });
