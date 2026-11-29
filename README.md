@@ -27,7 +27,7 @@ Start FastAPI from the repository root in a second terminal.
 
 ```powershell
 uv sync --locked
-uv run --locked uvicorn backend.main:app --host 0.0.0.0 --port 8000
+uv run backend.main.py
 ```
 
 - **Live** shows the sensor temperature, electrical signal, raw optical counts,
