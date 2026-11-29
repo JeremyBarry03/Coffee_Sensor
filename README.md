@@ -78,8 +78,7 @@ arduino-cli monitor --port COM7 --config baudrate=115200 --quiet --raw | uv run 
 
 Use the same SQLite file for the API and ingestion. The default API database is
 `data/readings.sqlite3`. To use a different file, set `COFFEE_DATABASE_PATH`
-before starting the API and pass the same path to `--database`. Use persistent
-storage when hosting the API.
+before starting the API and pass the same path to `--database`.
 
 Live follows the device and capture that reported most recently. A reading is
 fresh for up to ten seconds after arrival on the ingestion host. The live
@@ -99,10 +98,29 @@ Use the flat firmware schema with `sequence`, `uptime_ms`, `temperature_c`,
 identity and processing time, and commits valid readings. It logs rejected
 lines and returns a failing exit status when any line is rejected.
 
+## Host the API on Render
+
+Create a Postgres database and a Python web service in the same Render region.
+The free plans work for a class demo. Free Postgres expires 30 days after
+creation. [Render free-tier limits](https://render.com/docs/free#free-postgres)
+
+| Web service setting | Value |
+| --- | --- |
+| Build command | `uv sync --locked --no-dev` |
+| Start command | `uv run --locked --no-dev uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
+| Health check path | `/api/health` |
+| Environment variable | `DATABASE_URL` set to the Postgres Internal Database URL |
+
+Set `EXPO_PUBLIC_API_URL` in `.env.local` to the web service's HTTPS URL and
+restart Expo. Keep `DATABASE_URL` in Render's server environment. The hosted
+database starts empty and keeps demo and Bluetooth saves across API restarts.
+The USB ingestion command writes to local SQLite.
+
 ## API
 
 Open <http://127.0.0.1:8000/docs> to try the endpoints. Startup initializes the
-SQLite tables. A demo is created when requested from the app.
+tables in Postgres when `DATABASE_URL` is set, or SQLite for local development.
+A demo is created when requested from the app.
 
 | Endpoint | Returns |
 | --- | --- |

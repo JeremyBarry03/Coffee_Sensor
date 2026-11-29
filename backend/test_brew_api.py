@@ -2,16 +2,20 @@
 
 import io
 import json
+import os
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest import TestCase
+from unittest import TestCase, skipUnless
 from unittest.mock import patch
+from urllib.parse import parse_qsl, urlencode, urlsplit
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from psycopg import connect, sql
 
 from backend.main import create_app
 from backend.store_readings import ReadingStore, main
@@ -32,6 +36,66 @@ def firmware_reading(
         "raw_adc": None,
         "voltage_mv": None,
     }
+
+
+class PostgresBrewApiTests(TestCase):
+    @skipUnless(os.getenv("TEST_DATABASE_URL"), "requires a test Postgres database")
+    def test_postgres_retains_demo_and_bluetooth_history_after_restart(self) -> None:
+        database_url = os.environ["TEST_DATABASE_URL"]
+        schema_name = f"brew_test_{uuid4().hex}"
+        schema = sql.Identifier(schema_name)
+        with connect(database_url, autocommit=True) as connection:
+            connection.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
+            self.addCleanup(self.drop_schema, database_url, schema)
+
+        url = urlsplit(database_url)
+        options = dict(parse_qsl(url.query))
+        options["options"] = f"-csearch_path={schema_name}"
+        isolated_url = url._replace(query=urlencode(options)).geturl()
+        with patch.dict(os.environ, {"DATABASE_URL": isolated_url}):
+            with TestClient(create_app()) as client:
+                self.assertEqual(client.get("/api/health").json(), {"status": "ok"})
+                demo = client.post("/api/recordings", json={"name": "Demo"})
+                self.assertEqual(demo.status_code, 201, demo.text)
+                self.assertTrue(demo.json()["is_simulated"])
+
+                payload = {
+                    "device_id": "sensor-1",
+                    "received_at": "2026-11-24T15:00:00Z",
+                    "name": "Bluetooth brew",
+                    "reading": {**firmware_reading(7, 29.4), "sequence": 1 << 31},
+                }
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    requests = [
+                        executor.submit(
+                            client.post, "/api/bluetooth/samples", json=payload
+                        )
+                        for _ in range(2)
+                    ]
+                    first, second = [request.result() for request in requests]
+                self.assertEqual(first.status_code, 201, first.text)
+                self.assertEqual(second.status_code, 201, second.text)
+                saved = first.json()
+                self.assertEqual(second.json(), saved)
+
+            with TestClient(create_app()) as client:
+                self.assertEqual(
+                    client.get("/api/samples").json(), [saved, demo.json()]
+                )
+                profile = client.get(
+                    "/api/samples/profile",
+                    params={
+                        "device_id": saved["device_id"],
+                        "sample_id": saved["sample_id"],
+                    },
+                )
+                self.assertEqual(profile.status_code, 200, profile.text)
+                self.assertEqual(profile.json()["temperature_c"], 29.4)
+
+    @staticmethod
+    def drop_schema(database_url: str, schema: sql.Identifier) -> None:
+        with connect(database_url, autocommit=True) as connection:
+            connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
 
 
 class BrewApiTests(TestCase):

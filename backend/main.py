@@ -4,12 +4,15 @@ import logging
 import os
 import sqlite3
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, closing
+from contextlib import asynccontextmanager, closing, contextmanager
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
+from psycopg import Error as PostgresError
+from psycopg import connect
+from psycopg.rows import dict_row
 
 from backend.profiles import (
     LiveReadings,
@@ -32,6 +35,7 @@ from backend.store_readings import (
 
 logger = logging.getLogger(__name__)
 DATABASE_ENV = "COFFEE_DATABASE_PATH"
+DATABASE_URL_ENV = "DATABASE_URL"
 DEFAULT_DATABASE_PATH = (
     Path(__file__).resolve().parents[1] / "data" / "readings.sqlite3"
 )
@@ -42,20 +46,33 @@ NO_STORE = "no-store"
 Identifier = Annotated[str, Query(min_length=1, pattern=r"\S")]
 
 
-def get_store(request: Request) -> Iterator[ReadingStore]:
-    """Use a request-scoped connection; never share SQLite connections.
-
-    A sync dependency and handler may run on different worker threads.
-    The connection is still exclusive to this request.
-    """
+@contextmanager
+def open_store(database: Path | str) -> Iterator[ReadingStore]:
+    """Give each operation an exclusive, promptly closed connection."""
+    if isinstance(database, str):
+        with closing(
+            connect(
+                database,
+                row_factory=dict_row,
+                connect_timeout=DATABASE_TIMEOUT_SECONDS,
+                autocommit=True,
+            )
+        ) as connection:
+            yield ReadingStore(connection)
+        return
     with closing(
         sqlite3.connect(
-            request.app.state.database_path,
+            database,
             timeout=DATABASE_TIMEOUT_SECONDS,
             check_same_thread=False,
         )
     ) as connection:
         yield ReadingStore(connection)
+
+
+def get_store(request: Request) -> Iterator[ReadingStore]:
+    with open_store(request.app.state.database) as store:
+        yield store
 
 
 StoreDependency = Annotated[ReadingStore, Depends(get_store)]
@@ -79,33 +96,50 @@ SampleReadingDependency = Annotated[StoredReading, Depends(get_sample_reading)]
 
 def create_app(database_path: Path | None = None) -> FastAPI:
     """Configure an independent app; database I/O starts with its lifespan."""
+    database_url = os.getenv(DATABASE_URL_ENV) if database_path is None else None
+    if database_url is not None and not database_url.startswith(
+        ("postgresql://", "postgres://")
+    ):
+        raise ValueError(f"{DATABASE_URL_ENV} must be a PostgreSQL URL")
+
     configured_path = database_path
-    if configured_path is None:
+    if configured_path is None and database_url is None:
         environment_path = os.getenv(DATABASE_ENV)
         if environment_path is not None and not environment_path.strip():
             raise ValueError(f"{DATABASE_ENV} must not be blank")
         configured_path = (
             Path(environment_path) if environment_path else DEFAULT_DATABASE_PATH
         )
-    resolved_path = configured_path.expanduser().resolve()
+    database = (
+        configured_path.expanduser().resolve()
+        if configured_path is not None
+        else database_url
+    )
+    assert database is not None
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        resolved_path.parent.mkdir(parents=True, exist_ok=True)
-        with closing(sqlite3.connect(resolved_path)) as connection:
-            ReadingStore(connection).initialize()
-        logger.info("Coffee API database initialized")
+        if isinstance(database, Path):
+            database.parent.mkdir(parents=True, exist_ok=True)
+        with open_store(database) as store:
+            store.initialize()
+        logger.info(
+            "Coffee API %s database initialized",
+            "Postgres" if isinstance(database, str) else "SQLite",
+        )
         yield
 
     application = FastAPI(title="Coffee Sensor API", version="0.1.0", lifespan=lifespan)
-    application.state.database_path = resolved_path
+    application.state.database = database
 
-    @application.exception_handler(sqlite3.Error)
-    async def database_error(request: Request, error: sqlite3.Error) -> JSONResponse:
-        logger.error("Sample database operation failed", exc_info=error)
+    async def database_error(request: Request, error: Exception) -> JSONResponse:
+        logger.error("Sample database operation failed (%s)", type(error).__name__)
         return JSONResponse(
             status_code=503, content={"detail": "Sample storage unavailable"}
         )
+
+    application.add_exception_handler(sqlite3.Error, database_error)
+    application.add_exception_handler(PostgresError, database_error)
 
     @application.get("/api/health")
     def health(store: StoreDependency) -> dict[str, str]:

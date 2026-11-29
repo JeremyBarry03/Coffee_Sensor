@@ -5,6 +5,7 @@ description = "Coffee sensor firmware and Python tools for converting sensor rea
 requires-python = ">=3.11"
 dependencies = [
     "fastapi[standard]>=0.163.1",
+    "psycopg[binary]>=3.3.9",
 ]
 
 [dependency-groups]
