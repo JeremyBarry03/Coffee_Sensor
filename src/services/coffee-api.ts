@@ -33,6 +33,7 @@ export interface SampleProfile extends SampleIdentity {
   processed_at_utc: string;
   recorded_at_utc: string | null;
   is_simulated: boolean;
+  rating?: number | null;
   temperature_c: number | null;
   electrical_signal_mv: number | null;
   optical: {
@@ -111,6 +112,19 @@ export function getSampleProfile(sample: SampleReference, signal: AbortSignal): 
   const query = new URLSearchParams({ device_id: sample.device_id, sample_id: sample.sample_id });
   if (sample.reading_id !== undefined) query.set('reading_id', String(sample.reading_id));
   return requestJson(`/api/samples/profile?${query}`, signal);
+}
+
+export function saveSampleRating(
+  { device_id, sample_id }: SampleIdentity,
+  rating: number,
+  signal: AbortSignal,
+): Promise<{ rating: number }> {
+  const query = new URLSearchParams({ device_id, sample_id });
+  return requestJson(`/api/samples/rating?${query}`, signal, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ rating }),
+  });
 }
 
 function postNamedSample<T extends { name: string }>(

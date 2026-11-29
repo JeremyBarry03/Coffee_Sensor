@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from backend.store_readings import LiveWindow, StoredReading, TemperaturePoint
 
@@ -36,6 +36,7 @@ class SampleProfile(BaseModel):
     processed_at_utc: datetime
     recorded_at_utc: datetime | None
     is_simulated: bool
+    rating: int | None
     temperature_c: float | None
     electrical_signal_mv: float | None
     optical: OpticalProfile
@@ -47,6 +48,12 @@ class LiveReadings(BaseModel):
 
     latest: SampleProfile | None
     fresh_for_ms: int
+
+
+class SampleRating(BaseModel):
+    """The integer taste score a user assigns to a saved brew."""
+
+    rating: int = Field(strict=True, ge=1, le=10)
 
 
 def build_live_readings(window: LiveWindow) -> LiveReadings:
@@ -83,6 +90,7 @@ def build_sample_profile(
             else None
         ),
         is_simulated=stored.is_simulated,
+        rating=stored.rating,
         temperature_c=reading["temperature_c"],
         electrical_signal_mv=reading["tds"]["voltage_mv"],
         optical=OpticalProfile(**reading["light"]),

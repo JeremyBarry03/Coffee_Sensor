@@ -4,13 +4,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrewLoadStatus } from '~/components/brew/load-status';
 import { MeasurementTable } from '~/components/brew/measurement-table';
+import { BrewRating } from '~/components/brew/rating';
 import { BrewScreen, brewScreenStyles } from '~/components/brew/screen';
 import { SensorDetails } from '~/components/brew/sensor-details';
 import { hasTemperatureTrend, TemperatureTrend } from '~/components/brew/temperature-trend';
 import OpticalChart from '~/components/optical-chart';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { ELECTRICAL_MEASUREMENT, formatBrewDate } from '~/features/brews/presentation';
+import { ELECTRICAL_MEASUREMENT, formatBrewDate, sampleKey } from '~/features/brews/presentation';
 import { useSampleProfile } from '~/hooks/use-brew-request';
 
 export default function BrewDetailScreen() {
@@ -41,6 +42,9 @@ export default function BrewDetailScreen() {
               {formatBrewDate(brew.recorded_at_utc ?? brew.processed_at_utc)}
             </ThemedText>
             <MeasurementTable profiles={[brew]} />
+            {brew.rating !== undefined ? (
+              <BrewRating key={sampleKey(brew)} sample={brew} rating={brew.rating} />
+            ) : null}
             <SensorDetails>
               <OpticalChart optical={brew.optical} />
               <MeasurementTable profiles={[brew]} measurements={[ELECTRICAL_MEASUREMENT]} />

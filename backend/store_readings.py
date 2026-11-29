@@ -55,6 +55,15 @@ CREATE TABLE IF NOT EXISTS sample_metadata (
 )
 """
 
+CREATE_SAMPLE_RATINGS_TABLE = """
+CREATE TABLE IF NOT EXISTS sample_ratings (
+    device_id TEXT NOT NULL,
+    sample_id TEXT NOT NULL,
+    rating INTEGER NOT NULL CHECK (rating IN (1, 2, 3, 4, 5, 6, 7, 8, 9, 10)),
+    PRIMARY KEY (device_id, sample_id)
+)
+"""
+
 READING_COLUMNS = """
     device_id, sample_id, processed_at_utc, version, sequence, uptime_ms,
     temperature_c, broadband_counts, infrared_counts, gain, integration_ms,
@@ -90,6 +99,7 @@ class SampleSummary:
     recorded_at_utc: str | None
     is_simulated: bool
     latest_processed_at_utc: str
+    rating: int | None = None
 
 
 @dataclass(frozen=True)
@@ -101,6 +111,7 @@ class StoredReading:
     display_name: str | None = None
     recorded_at_utc: str | None = None
     is_simulated: bool = False
+    rating: int | None = None
 
 
 @dataclass(frozen=True)
@@ -192,6 +203,7 @@ class ReadingStore:
                 f"CREATE TABLE IF NOT EXISTS live_readings (id {live_id}, {READING_SCHEMA})"
             )
             self._execute(CREATE_SAMPLE_METADATA_TABLE)
+            self._execute(CREATE_SAMPLE_RATINGS_TABLE)
             self._execute(
                 "CREATE INDEX IF NOT EXISTS readings_sample_id "
                 "ON readings (device_id, sample_id, id)"
@@ -349,6 +361,23 @@ class ReadingStore:
         """Verify the readings table is accessible without scanning history."""
         self._execute("SELECT id FROM readings LIMIT 1").fetchone()
 
+    def set_rating(self, device_id: str, sample_id: str, rating: int) -> bool:
+        """Set a score only for a brew with saved readings."""
+        with self._transaction():
+            result = self._execute(
+                """
+                INSERT INTO sample_ratings (device_id, sample_id, rating)
+                SELECT ?, ?, ?
+                WHERE EXISTS (
+                    SELECT 1 FROM readings WHERE device_id = ? AND sample_id = ?
+                )
+                ON CONFLICT (device_id, sample_id)
+                DO UPDATE SET rating = excluded.rating
+                """,
+                (device_id, sample_id, rating, device_id, sample_id),
+            )
+            return result.rowcount == 1
+
     def list_samples(
         self, limit: int, offset: int, *, sample: tuple[str, str] | None = None
     ) -> list[SampleSummary]:
@@ -364,9 +393,10 @@ class ReadingStore:
             )
             SELECT r.device_id, r.sample_id, g.reading_count, g.latest_id,
                 r.processed_at_utc, COALESCE(m.display_name, r.sample_id) AS display_name,
-                m.recorded_at_utc, COALESCE(m.is_simulated, 0) AS is_simulated
+                m.recorded_at_utc, COALESCE(m.is_simulated, 0) AS is_simulated, s.rating
             FROM sample_groups g JOIN readings r ON r.id = g.latest_id
             LEFT JOIN sample_metadata m ON r.device_id = m.device_id AND r.sample_id = m.sample_id
+            LEFT JOIN sample_ratings s ON r.device_id = s.device_id AND r.sample_id = s.sample_id
             ORDER BY g.latest_id DESC
             """,
             (*(sample or ()), limit, offset),
@@ -381,6 +411,7 @@ class ReadingStore:
                 recorded_at_utc=row["recorded_at_utc"],
                 is_simulated=bool(row["is_simulated"]),
                 latest_processed_at_utc=row["processed_at_utc"],
+                rating=row["rating"],
             )
             for row in rows
         ]
@@ -395,9 +426,10 @@ class ReadingStore:
         """
         query = (
             "SELECT r.*, m.display_name, m.recorded_at_utc, "
-            "COALESCE(m.is_simulated, 0) AS is_simulated "
+            "COALESCE(m.is_simulated, 0) AS is_simulated, s.rating "
             "FROM readings r LEFT JOIN sample_metadata m "
             "ON r.device_id = m.device_id AND r.sample_id = m.sample_id "
+            "LEFT JOIN sample_ratings s ON r.device_id = s.device_id AND r.sample_id = s.sample_id "
             "WHERE r.device_id = ? AND r.sample_id = ?"
         )
         parameters: tuple[str | int, ...] = (device_id, sample_id)
@@ -415,6 +447,7 @@ class ReadingStore:
             display_name=row["display_name"],
             recorded_at_utc=row["recorded_at_utc"],
             is_simulated=bool(row["is_simulated"]),
+            rating=row["rating"],
         )
 
 

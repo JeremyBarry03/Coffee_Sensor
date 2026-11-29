@@ -129,8 +129,9 @@ A demo is created when requested from the app.
 | `POST /api/live/samples` | Saves the given `device_id` and live `reading_id` under the supplied `name` |
 | `POST /api/bluetooth/samples` | Saves one phone-captured reading from `name`, `device_id`, `received_at`, and the flat firmware fields in `reading` |
 | `POST /api/recordings` | Creates a demo from a body such as `{"name": "Morning coffee"}` and returns the saved sample with status 201 |
-| `GET /api/samples?limit=50&offset=0` | Sample identities, reading counts, and latest insertion IDs and timestamps |
-| `GET /api/samples/profile?device_id=sensor-1&sample_id=brew-001` | Measurements and temperature series for a saved brew |
+| `GET /api/samples?limit=50&offset=0` | Saved brew summaries, including taste ratings |
+| `GET /api/samples/profile?device_id=sensor-1&sample_id=brew-001` | Measurements, temperature series, and taste rating for a saved brew |
+| `PUT /api/samples/rating?device_id=sensor-1&sample_id=brew-001` | Saves or replaces the brew's integer rating from 1 to 10, sent as `{"rating": 8}` |
 
 A saved sample is identified by the device ID and sample ID together.
 URL-encode both IDs when building requests. The sample list is ordered by

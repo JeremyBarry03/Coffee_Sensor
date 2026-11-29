@@ -58,6 +58,16 @@ class PostgresBrewApiTests(TestCase):
                 demo = client.post("/api/recordings", json={"name": "Demo"})
                 self.assertEqual(demo.status_code, 201, demo.text)
                 self.assertTrue(demo.json()["is_simulated"])
+                demo_brew = demo.json()
+                score = client.put(
+                    "/api/samples/rating",
+                    params={
+                        "device_id": demo_brew["device_id"],
+                        "sample_id": demo_brew["sample_id"],
+                    },
+                    json={"rating": 8},
+                )
+                self.assertEqual(score.status_code, 200, score.text)
 
                 payload = {
                     "device_id": "sensor-1",
@@ -80,7 +90,8 @@ class PostgresBrewApiTests(TestCase):
 
             with TestClient(create_app()) as client:
                 self.assertEqual(
-                    client.get("/api/samples").json(), [saved, demo.json()]
+                    client.get("/api/samples").json(),
+                    [saved, {**demo_brew, "rating": 8}],
                 )
                 profile = client.get(
                     "/api/samples/profile",
@@ -129,6 +140,43 @@ class BrewApiTests(TestCase):
             arguments.append("--live")
         with patch("sys.stdin", source):
             self.assertEqual(main(arguments), 0)
+
+    def test_ratings_migrate_and_persist_by_brew(self) -> None:
+        self.ingest((1, 25.0), device_id="sensor-1", live=False)
+        self.ingest((1, 26.0), device_id="sensor-2", live=False)
+        with closing(sqlite3.connect(self.database)) as connection, connection:
+            connection.execute("DROP TABLE sample_ratings")
+
+        brew = {"device_id": "sensor-1", "sample_id": "capture"}
+        route = "/api/samples/rating"
+        with TestClient(create_app(self.database)) as client:
+            profile = client.get("/api/samples/profile", params=brew).json()
+            self.assertIsNone(profile["rating"])
+
+            for invalid in (0, 11, 5.5, "8", True, None):
+                with self.subTest(rating=invalid):
+                    response = client.put(route, params=brew, json={"rating": invalid})
+                    self.assertEqual(response.status_code, 422)
+
+            missing = client.put(
+                route, params={**brew, "device_id": "missing"}, json={"rating": 5}
+            )
+            self.assertEqual(missing.status_code, 404)
+
+            for rating in (1, 10, 10):
+                response = client.put(route, params=brew, json={"rating": rating})
+                self.assertEqual(response.status_code, 200, response.text)
+                self.assertEqual(response.json(), {"rating": rating})
+
+        with TestClient(create_app(self.database)) as client:
+            history = client.get("/api/samples").json()
+            self.assertEqual(
+                {sample["device_id"]: sample["rating"] for sample in history},
+                {"sensor-1": 10, "sensor-2": None},
+            )
+            profile = client.get("/api/samples/profile", params=brew).json()
+            self.assertEqual(profile["rating"], 10)
+            self.assertIsNone(profile["recorded_at_utc"])
 
     def test_imports_and_demos_are_available_without_a_live_feed(self) -> None:
         self.ingest((1, 25.0), live=False)

@@ -17,6 +17,7 @@ from psycopg.rows import dict_row
 from backend.profiles import (
     LiveReadings,
     SampleProfile,
+    SampleRating,
     build_live_readings,
     build_sample_profile,
 )
@@ -162,6 +163,17 @@ def create_app(database_path: Path | None = None) -> FastAPI:
         return build_sample_profile(
             stored, temperatures=store.sample_temperatures(stored)
         )
+
+    @application.put("/api/samples/rating", response_model=SampleRating)
+    def rate_sample(
+        device_id: Identifier,
+        sample_id: Identifier,
+        score: SampleRating,
+        store: StoreDependency,
+    ) -> SampleRating:
+        if not store.set_rating(device_id, sample_id, score.rating):
+            raise HTTPException(status_code=404, detail="Coffee sample not found")
+        return score
 
     @application.get("/api/live", response_model=LiveReadings)
     def live_readings(store: StoreDependency, response: Response) -> LiveReadings:
