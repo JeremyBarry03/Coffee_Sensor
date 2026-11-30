@@ -55,11 +55,16 @@ export interface LiveReadings {
 }
 
 class CoffeeApiError extends Error {
-  constructor(readonly status: number) {
+  readonly status: number;
+
+  constructor(status: number) {
     super(`Coffee request failed (${status}).`);
+    this.status = status;
   }
 }
 
+const HTTP_NOT_FOUND = 404;
+const HTTP_CONFLICT = 409;
 const REQUEST_TIMEOUT_MS = 15000;
 const LIVE_REQUEST_TIMEOUT_MS = 5000;
 const SAMPLE_LIST_LIMIT = 200;
@@ -139,6 +144,25 @@ function postNamedSample<T extends { name: string }>(
   });
 }
 
+async function postSensorSample<T extends { name: string }>(
+  source: 'live' | 'bluetooth',
+  payload: T,
+  signal: AbortSignal,
+): Promise<SampleSummary> {
+  try {
+    return await postNamedSample(`/api/${source}/samples`, payload, signal);
+  } catch (error) {
+    if (!(error instanceof CoffeeApiError)) throw error;
+    if (error.status === HTTP_CONFLICT) {
+      throw new Error('This reading is already in Brew history.');
+    }
+    if (source === 'live' && error.status === HTTP_NOT_FOUND) {
+      throw new Error('This reading expired. Close this form and save a newer reading.');
+    }
+    throw error;
+  }
+}
+
 export function createRecording(name: string, signal: AbortSignal): Promise<SampleSummary> {
   return postNamedSample('/api/recordings', { name }, signal);
 }
@@ -152,26 +176,19 @@ export async function saveBluetoothSample(
   name: string,
   signal: AbortSignal,
 ): Promise<SampleSummary> {
-  try {
-    return await postNamedSample('/api/bluetooth/samples', {
-      name,
-      device_id: deviceId,
-      received_at: receivedAt,
-      reading: {
-        sequence: reading.sequence,
-        uptime_ms: reading.uptime_ms,
-        temperature_c: reading.temperature_c,
-        ...reading.optical,
-        raw_adc: reading.raw_adc,
-        voltage_mv: reading.electrical_signal_mv,
-      },
-    }, signal);
-  } catch (error) {
-    if (error instanceof CoffeeApiError && error.status === 409) {
-      throw new Error('This reading is already in Brew history.');
-    }
-    throw error;
-  }
+  return postSensorSample('bluetooth', {
+    name,
+    device_id: deviceId,
+    received_at: receivedAt,
+    reading: {
+      sequence: reading.sequence,
+      uptime_ms: reading.uptime_ms,
+      temperature_c: reading.temperature_c,
+      ...reading.optical,
+      raw_adc: reading.raw_adc,
+      voltage_mv: reading.electrical_signal_mv,
+    },
+  }, signal);
 }
 
 export async function saveLiveSample(
@@ -179,15 +196,5 @@ export async function saveLiveSample(
   name: string,
   signal: AbortSignal,
 ): Promise<SampleSummary> {
-  try {
-    return await postNamedSample('/api/live/samples', { name, device_id, reading_id }, signal);
-  } catch (error) {
-    if (error instanceof CoffeeApiError && error.status === 404) {
-      throw new Error('This reading expired. Close this form and save a newer reading.');
-    }
-    if (error instanceof CoffeeApiError && error.status === 409) {
-      throw new Error('This reading is already in Brew history.');
-    }
-    throw error;
-  }
+  return postSensorSample('live', { name, device_id, reading_id }, signal);
 }

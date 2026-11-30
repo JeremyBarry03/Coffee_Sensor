@@ -3,13 +3,10 @@
 import io
 import json
 import os
-import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import ExitStack
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from tempfile import TemporaryDirectory
-from unittest import TestCase, skipUnless
+from unittest import TestCase
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from uuid import uuid4
@@ -17,6 +14,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 from psycopg import connect, sql
 
+from backend.database import connect_database
 from backend.main import create_app
 from backend.store_readings import ReadingStore, main
 from firmware.convert_readings import ReadingRecord, convert_reading
@@ -38,10 +36,30 @@ def firmware_reading(
     }
 
 
-class PostgresBrewApiTests(TestCase):
-    @skipUnless(os.getenv("TEST_DATABASE_URL"), "requires a test Postgres database")
-    def test_postgres_retains_demo_and_bluetooth_history_after_restart(self) -> None:
-        database_url = os.environ["TEST_DATABASE_URL"]
+class DatabaseConfigurationTests(TestCase):
+    def test_api_and_importer_require_a_postgres_url(self) -> None:
+        for database_url in ("", "not-a-postgres-url"):
+            with (
+                self.subTest(database_url=database_url),
+                patch.dict(os.environ, {"DATABASE_URL": database_url}),
+            ):
+                with (
+                    self.assertRaisesRegex(ValueError, "Set DATABASE_URL"),
+                    TestClient(create_app()),
+                ):
+                    pass
+                with self.assertLogs("backend.store_readings", level="ERROR") as logs:
+                    self.assertEqual(
+                        main(["--device-id", "sensor-1", "--sample-id", "capture"]), 1
+                    )
+                self.assertIn("Set DATABASE_URL", logs.output[0])
+
+
+class BrewApiTests(TestCase):
+    def setUp(self) -> None:
+        database_url = os.getenv("TEST_DATABASE_URL")
+        if not database_url:
+            self.fail("Set TEST_DATABASE_URL to a dedicated Postgres test database")
         schema_name = f"brew_test_{uuid4().hex}"
         schema = sql.Identifier(schema_name)
         with connect(database_url, autocommit=True) as connection:
@@ -51,69 +69,65 @@ class PostgresBrewApiTests(TestCase):
         url = urlsplit(database_url)
         options = dict(parse_qsl(url.query))
         options["options"] = f"-csearch_path={schema_name}"
-        isolated_url = url._replace(query=urlencode(options)).geturl()
-        with patch.dict(os.environ, {"DATABASE_URL": isolated_url}):
-            with TestClient(create_app()) as client:
-                self.assertEqual(client.get("/api/health").json(), {"status": "ok"})
-                demo = client.post("/api/recordings", json={"name": "Demo"})
-                self.assertEqual(demo.status_code, 201, demo.text)
-                self.assertTrue(demo.json()["is_simulated"])
-                demo_brew = demo.json()
-                score = client.put(
-                    "/api/samples/rating",
-                    params={
-                        "device_id": demo_brew["device_id"],
-                        "sample_id": demo_brew["sample_id"],
-                    },
-                    json={"rating": 8},
-                )
-                self.assertEqual(score.status_code, 200, score.text)
-
-                payload = {
-                    "device_id": "sensor-1",
-                    "received_at": "2026-11-24T15:00:00Z",
-                    "name": "Bluetooth brew",
-                    "reading": {**firmware_reading(7, 29.4), "sequence": 1 << 31},
-                }
-                with ThreadPoolExecutor(max_workers=2) as executor:
-                    requests = [
-                        executor.submit(
-                            client.post, "/api/bluetooth/samples", json=payload
-                        )
-                        for _ in range(2)
-                    ]
-                    first, second = [request.result() for request in requests]
-                self.assertEqual(first.status_code, 201, first.text)
-                self.assertEqual(second.status_code, 201, second.text)
-                saved = first.json()
-                self.assertEqual(second.json(), saved)
-
-            with TestClient(create_app()) as client:
-                self.assertEqual(
-                    client.get("/api/samples").json(),
-                    [saved, {**demo_brew, "rating": 8}],
-                )
-                profile = client.get(
-                    "/api/samples/profile",
-                    params={
-                        "device_id": saved["device_id"],
-                        "sample_id": saved["sample_id"],
-                    },
-                )
-                self.assertEqual(profile.status_code, 200, profile.text)
-                self.assertEqual(profile.json()["temperature_c"], 29.4)
+        self.database_url = url._replace(query=urlencode(options)).geturl()
+        self.enterContext(patch.dict(os.environ, {"DATABASE_URL": self.database_url}))
+        self.app_lifespan = self.enterContext(ExitStack())
+        self.client = self.app_lifespan.enter_context(TestClient(create_app()))
 
     @staticmethod
     def drop_schema(database_url: str, schema: sql.Identifier) -> None:
         with connect(database_url, autocommit=True) as connection:
             connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
 
+    def test_retains_demo_and_bluetooth_history_after_restart(self) -> None:
+        self.assertEqual(self.client.get("/api/health").json(), {"status": "ok"})
+        demo = self.client.post("/api/recordings", json={"name": "Demo"})
+        self.assertEqual(demo.status_code, 201, demo.text)
+        demo_brew = demo.json()
+        score = self.client.put(
+            "/api/samples/rating",
+            params={
+                "device_id": demo_brew["device_id"],
+                "sample_id": demo_brew["sample_id"],
+            },
+            json={"rating": 8},
+        )
+        self.assertEqual(score.status_code, 200, score.text)
 
-class BrewApiTests(TestCase):
-    def setUp(self) -> None:
-        directory = self.enterContext(TemporaryDirectory())
-        self.database = Path(directory) / "readings.sqlite3"
-        self.client = self.enterContext(TestClient(create_app(self.database)))
+        payload = {
+            "device_id": "sensor-1",
+            "received_at": "2026-11-24T15:00:00Z",
+            "name": " Bluetooth brew ",
+            "reading": {**firmware_reading(7, 29.4), "sequence": 1 << 31},
+        }
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            requests = [
+                executor.submit(
+                    self.client.post, "/api/bluetooth/samples", json=payload
+                )
+                for _ in range(2)
+            ]
+            first, second = [request.result() for request in requests]
+        self.assertEqual(first.status_code, 201, first.text)
+        self.assertEqual(second.status_code, 201, second.text)
+        saved = first.json()
+        self.assertEqual(second.json(), saved)
+
+        self.app_lifespan.close()
+        with TestClient(create_app()) as client:
+            self.assertEqual(
+                client.get("/api/samples").json(),
+                [saved, {**demo_brew, "rating": 8}],
+            )
+            profile = client.get(
+                "/api/samples/profile",
+                params={
+                    "device_id": saved["device_id"],
+                    "sample_id": saved["sample_id"],
+                },
+            )
+            self.assertEqual(profile.status_code, 200, profile.text)
+            self.assertEqual(profile.json()["temperature_c"], 29.4)
 
     def ingest(
         self,
@@ -129,8 +143,6 @@ class BrewApiTests(TestCase):
             )
         )
         arguments = [
-            "--database",
-            str(self.database),
             "--device-id",
             device_id,
             "--sample-id",
@@ -144,12 +156,12 @@ class BrewApiTests(TestCase):
     def test_ratings_migrate_and_persist_by_brew(self) -> None:
         self.ingest((1, 25.0), device_id="sensor-1", live=False)
         self.ingest((1, 26.0), device_id="sensor-2", live=False)
-        with closing(sqlite3.connect(self.database)) as connection, connection:
+        with connect_database(self.database_url) as connection:
             connection.execute("DROP TABLE sample_ratings")
 
         brew = {"device_id": "sensor-1", "sample_id": "capture"}
         route = "/api/samples/rating"
-        with TestClient(create_app(self.database)) as client:
+        with TestClient(create_app()) as client:
             profile = client.get("/api/samples/profile", params=brew).json()
             self.assertIsNone(profile["rating"])
 
@@ -168,7 +180,7 @@ class BrewApiTests(TestCase):
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assertEqual(response.json(), {"rating": rating})
 
-        with TestClient(create_app(self.database)) as client:
+        with TestClient(create_app()) as client:
             history = client.get("/api/samples").json()
             self.assertEqual(
                 {sample["device_id"]: sample["rating"] for sample in history},
@@ -209,9 +221,11 @@ class BrewApiTests(TestCase):
         self.assertEqual(saved["recorded_at_utc"], "2026-11-24T15:00:00+00:00")
         self.assertFalse(saved["is_simulated"])
         self.assertEqual(saved["reading_count"], 1)
-        self.assertEqual(self.client.post(route, json=payload).json(), saved)
         conflict = self.client.post(route, json={**payload, "name": "Another brew"})
         self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(
+            conflict.json(), {"detail": "This sensor reading is already saved."}
+        )
         self.assertEqual(self.client.get("/api/samples").json(), [saved])
         self.assertIsNone(self.client.get("/api/live").json()["latest"])
 
@@ -280,12 +294,13 @@ class BrewApiTests(TestCase):
             ],
         )
 
-        retry = self.client.post("/api/live/samples", json=payload)
-        self.assertEqual(retry.json(), sample)
         conflict = self.client.post(
             "/api/live/samples", json={**payload, "name": "Another name"}
         )
         self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(
+            conflict.json(), {"detail": "This sensor reading is already saved."}
+        )
         self.assertEqual(self.client.get("/api/samples").json(), [sample])
 
     def test_stale_input_keeps_the_last_reading_without_freshness(self) -> None:
@@ -295,7 +310,7 @@ class BrewApiTests(TestCase):
             "sample_id": "capture",
             "processed_at_utc": (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
         }
-        with closing(sqlite3.connect(self.database)) as connection:
+        with connect_database(self.database_url) as connection:
             ReadingStore(connection).insert_live(reading)
 
         live = self.client.get("/api/live").json()
@@ -333,28 +348,30 @@ class BrewApiTests(TestCase):
         payload = {
             "device_id": "sensor-1",
             "reading_id": reading_id,
-            "name": "Saved brew",
+            "name": " Saved brew ",
         }
 
-        def save(_: int) -> str:
+        def save() -> dict[str, object]:
             response = self.client.post("/api/live/samples", json=payload)
             self.assertEqual(response.status_code, 201, response.text)
-            return str(response.json()["sample_id"])
+            return response.json()
 
         with ThreadPoolExecutor(max_workers=2) as pool:
-            sample_ids = list(pool.map(save, range(2)))
-        self.assertEqual(sample_ids[0], sample_ids[1])
+            first_request = pool.submit(save)
+            second_request = pool.submit(save)
+            first = first_request.result()
+            self.assertEqual(second_request.result(), first)
 
         with patch("backend.store_readings.LIVE_RETENTION_READINGS", 2):
             self.ingest((3, 62.0), (4, 63.0))
-        self.assertEqual(save(0), sample_ids[0])
-        history = self.client.get("/api/samples").json()
-        self.assertEqual(len(history), 1)
-        self.assertEqual(history[0]["reading_count"], 2)
+        self.assertEqual(save(), first)
+        self.assertEqual(self.client.get("/api/samples").json(), [first])
+        self.assertEqual(first["reading_count"], 2)
         expired = self.client.post(
             "/api/live/samples", json={**payload, "reading_id": reading_id - 1}
         )
         self.assertEqual(expired.status_code, 404)
+        self.assertEqual(expired.json(), {"detail": "This sensor reading has expired."})
 
     def test_invalid_save_request_returns_validation_error(self) -> None:
         response = self.client.post(

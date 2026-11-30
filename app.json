@@ -8,6 +8,7 @@
       "ios"
     ],
     "ios": {
+      "icon": "./assets/icon.png",
       "bundleIdentifier": "com.jeremy.coffeesensor.brew",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false

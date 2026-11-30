@@ -72,7 +72,7 @@ def build_live_readings(window: LiveWindow) -> LiveReadings:
 
 
 def build_sample_profile(
-    stored: StoredReading, *, temperatures: Sequence[TemperaturePoint] = ()
+    stored: StoredReading, *, temperatures: Sequence[TemperaturePoint]
 ) -> SampleProfile:
     """Use stored metadata when present and sample ID for older captures."""
     reading = stored.record

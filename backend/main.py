@@ -1,19 +1,15 @@
 """Live readings, saved brew profiles, and demo recordings for Brew."""
 
 import logging
-import os
-import sqlite3
 from collections.abc import AsyncIterator, Iterator
-from contextlib import asynccontextmanager, closing, contextmanager
-from pathlib import Path
+from contextlib import asynccontextmanager
 from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.responses import JSONResponse, Response
 from psycopg import Error as PostgresError
-from psycopg import connect
-from psycopg.rows import dict_row
 
+from backend.database import connect_database, get_database_url
 from backend.profiles import (
     LiveReadings,
     SampleProfile,
@@ -35,45 +31,15 @@ from backend.store_readings import (
 )
 
 logger = logging.getLogger(__name__)
-DATABASE_ENV = "COFFEE_DATABASE_PATH"
-DATABASE_URL_ENV = "DATABASE_URL"
-DEFAULT_DATABASE_PATH = (
-    Path(__file__).resolve().parents[1] / "data" / "readings.sqlite3"
-)
-DATABASE_TIMEOUT_SECONDS = 5
 DEFAULT_PAGE_SIZE = 50
 MAX_PAGE_SIZE = 200
 NO_STORE = "no-store"
 Identifier = Annotated[str, Query(min_length=1, pattern=r"\S")]
 
 
-@contextmanager
-def open_store(database: Path | str) -> Iterator[ReadingStore]:
-    """Give each operation an exclusive, promptly closed connection."""
-    if isinstance(database, str):
-        with closing(
-            connect(
-                database,
-                row_factory=dict_row,
-                connect_timeout=DATABASE_TIMEOUT_SECONDS,
-                autocommit=True,
-            )
-        ) as connection:
-            yield ReadingStore(connection)
-        return
-    with closing(
-        sqlite3.connect(
-            database,
-            timeout=DATABASE_TIMEOUT_SECONDS,
-            check_same_thread=False,
-        )
-    ) as connection:
-        yield ReadingStore(connection)
-
-
 def get_store(request: Request) -> Iterator[ReadingStore]:
-    with open_store(request.app.state.database) as store:
-        yield store
+    with connect_database(request.app.state.database_url) as connection:
+        yield ReadingStore(connection)
 
 
 StoreDependency = Annotated[ReadingStore, Depends(get_store)]
@@ -95,43 +61,35 @@ def get_sample_reading(
 SampleReadingDependency = Annotated[StoredReading, Depends(get_sample_reading)]
 
 
-def create_app(database_path: Path | None = None) -> FastAPI:
-    """Configure an independent app; database I/O starts with its lifespan."""
-    database_url = os.getenv(DATABASE_URL_ENV) if database_path is None else None
-    if database_url is not None and not database_url.startswith(
-        ("postgresql://", "postgres://")
-    ):
-        raise ValueError(f"{DATABASE_URL_ENV} must be a PostgreSQL URL")
-
-    configured_path = database_path
-    if configured_path is None and database_url is None:
-        environment_path = os.getenv(DATABASE_ENV)
-        if environment_path is not None and not environment_path.strip():
-            raise ValueError(f"{DATABASE_ENV} must not be blank")
-        configured_path = (
-            Path(environment_path) if environment_path else DEFAULT_DATABASE_PATH
+def _confirm_saved_sample_name(
+    saved: SampleSummary, requested_name: str
+) -> SampleSummary:
+    if saved.display_name != requested_name:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This sensor reading is already saved.",
         )
-    database = (
-        configured_path.expanduser().resolve()
-        if configured_path is not None
-        else database_url
-    )
-    assert database is not None
+    return saved
+
+
+def create_app() -> FastAPI:
+    """Configure an independent app that connects to Postgres at startup."""
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
-        if isinstance(database, Path):
-            database.parent.mkdir(parents=True, exist_ok=True)
-        with open_store(database) as store:
-            store.initialize()
-        logger.info(
-            "Coffee API %s database initialized",
-            "Postgres" if isinstance(database, str) else "SQLite",
-        )
+        database_url = get_database_url()
+        try:
+            with connect_database(database_url) as connection:
+                ReadingStore(connection).initialize()
+        except PostgresError as error:
+            raise RuntimeError(
+                f"Could not initialize Postgres ({type(error).__name__}); check DATABASE_URL and database permissions"
+            ) from None
+        application.state.database_url = database_url
+        logger.info("Coffee API Postgres database initialized")
         yield
 
     application = FastAPI(title="Coffee Sensor API", version="0.1.0", lifespan=lifespan)
-    application.state.database = database
 
     async def database_error(request: Request, error: Exception) -> JSONResponse:
         logger.error("Sample database operation failed (%s)", type(error).__name__)
@@ -139,7 +97,6 @@ def create_app(database_path: Path | None = None) -> FastAPI:
             status_code=503, content={"detail": "Sample storage unavailable"}
         )
 
-    application.add_exception_handler(sqlite3.Error, database_error)
     application.add_exception_handler(PostgresError, database_error)
 
     @application.get("/api/health")
@@ -193,11 +150,7 @@ def create_app(database_path: Path | None = None) -> FastAPI:
             raise HTTPException(
                 status_code=404, detail="This sensor reading has expired."
             )
-        if saved.display_name != request.name:
-            raise HTTPException(
-                status_code=409, detail="This sensor reading is already saved."
-            )
-        return saved
+        return _confirm_saved_sample_name(saved, request.name)
 
     @application.post(
         "/api/bluetooth/samples", response_model=SampleSummary, status_code=201
@@ -210,11 +163,7 @@ def create_app(database_path: Path | None = None) -> FastAPI:
         except (ValueError, OverflowError) as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
         saved = store.save_bluetooth_sample(reading, request.name)
-        if saved.display_name != request.name:
-            raise HTTPException(
-                status_code=409, detail="This sensor reading is already saved."
-            )
-        return saved
+        return _confirm_saved_sample_name(saved, request.name)
 
     @application.post("/api/recordings", response_model=SampleSummary, status_code=201)
     def record_sample(

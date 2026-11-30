@@ -46,7 +46,7 @@ export default function BrewDetailScreen() {
               <BrewRating key={sampleKey(brew)} sample={brew} rating={brew.rating} />
             ) : null}
             <SensorDetails>
-              <OpticalChart optical={brew.optical} />
+              <OpticalChart brew={brew} />
               <MeasurementTable profiles={[brew]} measurements={[ELECTRICAL_MEASUREMENT]} />
             </SensorDetails>
             {hasTemperatureTrend(temperatures) ? (

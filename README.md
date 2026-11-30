@@ -23,9 +23,16 @@ Set `EXPO_PUBLIC_API_URL` in `.env.local` to the PC's LAN address with port 8000
 or a reachable HTTPS API URL. Reload Expo Go after changing it. Expo includes
 this public configuration value in the app bundle.
 
-Start FastAPI from the repository root in a second terminal.
+Create a local Postgres database named `coffee_sensor`. Set `DATABASE_URL`
+to its connection URL in the terminal that runs FastAPI. The database role
+needs permission to create tables and indexes in the target schema. Keep the
+URL in your server environment. The Expo app only needs `EXPO_PUBLIC_API_URL`.
+
+From the repository root, start FastAPI in a second terminal. Replace
+`YOUR_ROLE` and supply credentials through your normal Postgres setup.
 
 ```powershell
+$env:DATABASE_URL = 'postgresql://YOUR_ROLE@127.0.0.1:5432/coffee_sensor'
 uv sync --locked
 uv run backend.main.py
 ```
@@ -73,12 +80,12 @@ For USB, pipe a running serial monitor's firmware JSON Lines into the ingestion 
 This example uses Arduino CLI. Replace `COM7` with the sensor's actual port. [Arduino CLI monitor](https://docs.arduino.cc/arduino-cli/commands-reference/arduino-cli_monitor)
 
 ```powershell
-arduino-cli monitor --port COM7 --config baudrate=115200 --quiet --raw | uv run --locked python -m backend.store_readings --live --device-id sensor-1 --sample-id live-capture --database data/readings.sqlite3
+arduino-cli monitor --port COM7 --config baudrate=115200 --quiet --raw | uv run --locked python -m backend.store_readings --live --device-id sensor-1 --sample-id live-capture
 ```
 
-Use the same SQLite file for the API and ingestion. The default API database is
-`data/readings.sqlite3`. To use a different file, set `COFFEE_DATABASE_PATH`
-before starting the API and pass the same path to `--database`.
+Set `DATABASE_URL` in the ingestion terminal to a connection URL for the same
+Postgres database and schema used by FastAPI. If Postgres is hosted, the
+ingestion machine needs a reachable database endpoint.
 
 Live follows the device and capture that reported most recently. A reading is
 fresh for up to ten seconds after arrival on the ingestion host. The live
@@ -89,10 +96,11 @@ Retrying the same save returns the same brew.
 ## Import a saved capture
 
 ```powershell
-uv run --locked python -m backend.store_readings --input readings.jsonl --device-id sensor-1 --sample-id brew-001 --database data/readings.sqlite3
+uv run --locked python -m backend.store_readings --input readings.jsonl --device-id sensor-1 --sample-id brew-001
 ```
 
-Use the flat firmware schema with `sequence`, `uptime_ms`, `temperature_c`,
+Set `DATABASE_URL` in the import terminal as for the live feed. Use the flat
+firmware schema with `sequence`, `uptime_ms`, `temperature_c`,
 `broadband_counts`, `infrared_counts`, `gain`, `integration_ms`, `raw_adc`, and
 `voltage_mv`. The importer validates each line, adds device and sample
 identity and processing time, and commits valid readings. It logs rejected
@@ -113,13 +121,12 @@ creation. [Render free-tier limits](https://render.com/docs/free#free-postgres)
 
 Set `EXPO_PUBLIC_API_URL` in `.env.local` to the web service's HTTPS URL and
 restart Expo. Keep `DATABASE_URL` in Render's server environment. The hosted
-database starts empty and keeps demo and Bluetooth saves across API restarts.
-The USB ingestion command writes to local SQLite.
+database keeps saved brews across API restarts.
 
 ## API
 
-Open <http://127.0.0.1:8000/docs> to try the endpoints. Startup initializes the
-tables in Postgres when `DATABASE_URL` is set, or SQLite for local development.
+Open <http://127.0.0.1:8000/docs> to try the endpoints. Startup initializes
+the tables in the Postgres database configured by `DATABASE_URL`.
 A demo is created when requested from the app.
 
 | Endpoint | Returns |
@@ -156,16 +163,20 @@ readings display their processing time with a **Saved** label.
 
 ## Verification
 
+Create a separate Postgres database named `coffee_sensor_test` and set
+`TEST_DATABASE_URL` to its connection URL. The test role needs permission to
+create schemas in that database. Each test creates and drops its own schema.
+
 ```powershell
+$env:TEST_DATABASE_URL = 'postgresql://YOUR_ROLE@127.0.0.1:5432/coffee_sensor_test'
 npx expo lint
 npx tsc --noEmit
-node --test tests/bluetooth-reading.test.mjs
+node --test tests/*.test.mjs
 uv run --locked python -m unittest discover -s backend -v
 uv run --locked ruff check backend
 uv run --locked ruff format --check backend
 uv run --locked mypy backend --explicit-package-bases --ignore-missing-imports --check-untyped-defs
 ```
 
-Backend tests use temporary databases. `uv sync --locked --no-dev` installs
-only runtime dependencies for deployment. Use Uvicorn without `--reload`
-outside development.
+`uv sync --locked --no-dev` installs only runtime dependencies for deployment.
+Use Uvicorn without `--reload` outside development.
