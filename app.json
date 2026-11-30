@@ -2,8 +2,17 @@
   "expo": {
     "name": "Brew",
     "slug": "Brew",
+    "owner": "jeremybarry101",
     "version": "1.0.0",
-    "platforms": ["ios"],
+    "platforms": [
+      "ios"
+    ],
+    "ios": {
+      "bundleIdentifier": "com.jeremy.coffeesensor.brew",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
     "orientation": "portrait",
     "scheme": "mobile",
     "userInterfaceStyle": "automatic",
@@ -19,6 +28,16 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "dfcc8f36-7237-413f-92a8-46d340696b11"
+      }
     }
   }
 }
