@@ -23,7 +23,7 @@ export default function BrewDetailScreen() {
     ? { device_id: deviceId, sample_id: sampleId, reading_id: parsedId }
     : null;
 
-  const { data: brew, loading, error, refresh } = useSampleProfile(reference);
+  const { data: brew, loading, error, refresh, updateData } = useSampleProfile(reference);
   const temperatures = brew?.temperatures ?? [];
 
   return (
@@ -51,7 +51,12 @@ export default function BrewDetailScreen() {
               <MeasurementTable profiles={[brew]} measurements={[ELECTRICAL_MEASUREMENT]} />
             </SensorDetails>
             {brew.notes !== undefined ? (
-              <BrewNotes key={sampleKey(brew)} sample={brew} notes={brew.notes} />
+              <BrewNotes
+                key={`notes:${sampleKey(brew)}`}
+                sample={brew}
+                notes={brew.notes}
+                onSaved={(notes) => updateData((profile) => ({ ...profile, notes }))}
+              />
             ) : null}
             {hasTemperatureTrend(temperatures) ? (
               <View style={styles.plot}>

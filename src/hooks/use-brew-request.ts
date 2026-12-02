@@ -17,6 +17,11 @@ export function useBrewRequest<T>(load: LoadBrew<T> | null) {
   const [result, setResult] = useState<BrewRequest<T> | null>(null);
   const [revision, setRevision] = useState(0);
   const refresh = () => setRevision((value) => value + 1);
+  const updateData = (update: (data: T) => T) => setResult((previous) =>
+    previous?.load === load && previous.data !== null
+      ? { ...previous, data: update(previous.data), error: null, loading: false }
+      : previous,
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -31,22 +36,20 @@ export function useBrewRequest<T>(load: LoadBrew<T> | null) {
       }));
 
       async function request(fetchBrew: LoadBrew<T>) {
+        let data: T | null = null;
+        let error: string | null = null;
         try {
-          const data = await fetchBrew(controller.signal);
-          if (!controller.signal.aborted) {
-            setResult({ load: fetchBrew, revision, data, error: null, loading: false });
-          }
-        } catch (error) {
-          if (!controller.signal.aborted) {
-            setResult((previous) => ({
-              load: fetchBrew,
-              revision,
-              data: previous?.load === fetchBrew ? previous.data : null,
-              error: error instanceof Error ? error.message : 'Could not load brew data.',
-              loading: false,
-            }));
-          }
+          data = await fetchBrew(controller.signal);
+        } catch (requestError) {
+          error = requestError instanceof Error ? requestError.message : 'Could not load brew data.';
         }
+        if (controller.signal.aborted) return;
+        // A completed save supersedes any load that started before it.
+        setResult((previous) =>
+          previous?.load === fetchBrew && previous.revision === revision && previous.loading
+            ? { ...previous, data: error === null ? data : previous.data, error, loading: false }
+            : previous,
+        );
       }
 
       void request(load);
@@ -60,6 +63,7 @@ export function useBrewRequest<T>(load: LoadBrew<T> | null) {
     error: current?.error ?? null,
     loading: load !== null && (current?.revision !== revision || current.loading),
     refresh,
+    updateData,
   };
 }
 

@@ -7,41 +7,42 @@ import { Fonts, Spacing } from '~/constants/theme';
 import { useTheme } from '~/hooks/use-theme';
 import { MAX_SAMPLE_NOTES_LENGTH, saveSampleNotes, type SampleIdentity } from '~/services/coffee-api';
 
-export function BrewNotes({ sample, notes }: { sample: SampleIdentity; notes: string }) {
+interface BrewNotesProps {
+  sample: SampleIdentity;
+  notes: string;
+  onSaved: (notes: string) => void;
+}
+
+export function BrewNotes({ sample, notes, onSaved }: BrewNotesProps) {
   const theme = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
-  const [confirmation, setConfirmation] = useState<{ profileNotes: string; savedNotes: string } | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<'saving' | 'saved' | 'error' | null>(null);
   const request = useRef<AbortController | null>(null);
 
   useEffect(() => () => request.current?.abort(), []);
 
-  // A fresh profile supersedes the local save receipt when the server value changes.
-  if (confirmation && confirmation.profileNotes !== notes) setConfirmation(null);
-  const saved = confirmation?.savedNotes ?? notes;
-  const value = draft ?? saved;
-  const hasChanges = value !== saved;
+  const value = draft ?? notes;
+  const hasChanges = value !== notes;
+  const saving = status === 'saving';
 
   async function save() {
     if (!hasChanges || request.current) return;
     const controller = new AbortController();
     request.current = controller;
     Keyboard.dismiss();
-    setSaving(true);
-    setError(null);
+    setStatus('saving');
 
     try {
       const updated = await saveSampleNotes(sample, value, controller.signal);
       if (!controller.signal.aborted) {
-        setConfirmation({ profileNotes: notes, savedNotes: updated.notes });
+        onSaved(updated.notes);
         setDraft(null);
+        setStatus('saved');
       }
     } catch {
-      if (!controller.signal.aborted) setError('Could not save your notes. Try again.');
+      if (!controller.signal.aborted) setStatus('error');
     } finally {
       request.current = null;
-      if (!controller.signal.aborted) setSaving(false);
     }
   }
 
@@ -56,7 +57,7 @@ export function BrewNotes({ sample, notes }: { sample: SampleIdentity; notes: st
         multiline
         onChangeText={(text) => {
           setDraft(text);
-          setError(null);
+          setStatus(null);
         }}
         placeholder="Flavor, aroma, or what you’d change next time"
         placeholderTextColor={theme.textSecondary}
@@ -72,11 +73,15 @@ export function BrewNotes({ sample, notes }: { sample: SampleIdentity; notes: st
           disabled={!hasChanges}
           busy={saving}
         />
-        {confirmation && draft === null ? (
+        {status === 'saved' ? (
           <ThemedText type="small" themeColor="textSecondary" accessibilityRole="alert">Saved</ThemedText>
         ) : null}
       </View>
-      {error ? <ThemedText type="small" themeColor="error" accessibilityRole="alert">{error}</ThemedText> : null}
+      {status === 'error' ? (
+        <ThemedText type="small" themeColor="error" accessibilityRole="alert">
+          Could not save your notes. Try again.
+        </ThemedText>
+      ) : null}
     </View>
   );
 }
