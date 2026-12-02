@@ -53,9 +53,30 @@ The app bundles Figtree with its license in `assets/fonts/OFL.txt`. [Figtree](ht
 
 ## Connect a sensor over Bluetooth
 
-Set the four GPIO constants in `firmware/coffee_sensor/coffee_sensor.ino` to
-match the wiring, then upload the sketch to the ESP32-C3. The board advertises
-as **Coffee Sensor** and sends readings after sensor initialization succeeds.
+The USB-powered **Seeed Studio XIAO ESP32-C3** advertises as **Coffee Sensor**.
+Its TSL2591 measures ambient light. The build uses three sensors and no external LEDs.
+
+| Sensor connection | Printed XIAO pin | ESP32-C3 GPIO |
+| --- | --- | --- |
+| DFRobot DFR0198 DS18B20 temperature probe, DATA | D2 | 4 |
+| Adafruit #1980 TSL2591, SDA | D4 / SDA | 6 |
+| Adafruit #1980 TSL2591, SCL | D5 / SCL | 7 |
+| DFRobot SEN0244 TDS board, analog output A | D1 / A1 | 3 (ADC1 channel 3) |
+
+Use XIAO **3V3** and common **GND** for all three modules. Connect a 4.7 kΩ
+pull-up between the DS18B20 data line and 3V3. The TSL2591 uses address `0x29`,
+25× gain and 300 ms integration. The SEN0244 outputs 0–2.3 V, within the
+ESP32-C3’s 0–2.5 V measurement range at 11 dB attenuation. The firmware reports
+the raw 12-bit ADC count and calibrated millivolts from successive conversions.
+When temperature is unavailable or above 55 °C, it skips both conversions and
+sends `null` for both fields. Keep the TDS probe out of samples above 55 °C.
+
+In Arduino IDE, install **esp32 by Espressif Systems 3.3.12**, select
+**XIAO_ESP32C3**, and set **USB CDC On Boot** to **Enabled**. Use OneWire
+2.3.8, DallasTemperature 4.0.6, Adafruit TSL2591 Library 1.4.5, Adafruit
+Unified Sensor 1.1.15 and Adafruit BusIO 1.17.4. Upload
+`firmware/coffee_sensor/coffee_sensor.ino` and open the Serial Monitor at
+**115200 baud**. USB and Bluetooth carry the same newline-delimited JSON.
 
 On a Mac with Xcode set up, connect a physical iPhone and run from the repo root:
 
