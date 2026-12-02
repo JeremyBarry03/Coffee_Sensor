@@ -12,6 +12,7 @@ from psycopg import Error as PostgresError
 from backend.database import connect_database, get_database_url
 from backend.profiles import (
     LiveReadings,
+    SampleNotes,
     SampleProfile,
     SampleRating,
     build_live_readings,
@@ -131,6 +132,17 @@ def create_app() -> FastAPI:
         if not store.set_rating(device_id, sample_id, score.rating):
             raise HTTPException(status_code=404, detail="Coffee sample not found")
         return score
+
+    @application.put("/api/samples/notes", response_model=SampleNotes)
+    def save_sample_notes(
+        device_id: Identifier,
+        sample_id: Identifier,
+        notes: SampleNotes,
+        store: StoreDependency,
+    ) -> SampleNotes:
+        if not store.set_notes(device_id, sample_id, notes.notes):
+            raise HTTPException(status_code=404, detail="Coffee sample not found")
+        return notes
 
     @application.get("/api/live", response_model=LiveReadings)
     def live_readings(store: StoreDependency, response: Response) -> LiveReadings:

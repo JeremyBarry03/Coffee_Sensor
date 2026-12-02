@@ -34,6 +34,7 @@ export interface SampleProfile extends SampleIdentity {
   recorded_at_utc: string | null;
   is_simulated: boolean;
   rating?: number | null;
+  notes?: string;
   temperature_c: number | null;
   electrical_signal_mv: number | null;
   optical: {
@@ -69,6 +70,7 @@ const REQUEST_TIMEOUT_MS = 15000;
 const LIVE_REQUEST_TIMEOUT_MS = 5000;
 const SAMPLE_LIST_LIMIT = 200;
 export const MAX_SAMPLE_NAME_LENGTH = 80;
+export const MAX_SAMPLE_NOTES_LENGTH = 2000;
 
 function apiUrl(path: string): string {
   const baseUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
@@ -129,6 +131,19 @@ export function saveSampleRating(
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ rating }),
+  });
+}
+
+export function saveSampleNotes(
+  { device_id, sample_id }: SampleIdentity,
+  notes: string,
+  signal: AbortSignal,
+): Promise<{ notes: string }> {
+  const query = new URLSearchParams({ device_id, sample_id });
+  return requestJson(`/api/samples/notes?${query}`, signal, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ notes }),
   });
 }
 
