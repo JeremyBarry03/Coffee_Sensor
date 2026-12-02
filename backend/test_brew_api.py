@@ -79,6 +79,83 @@ class BrewApiTests(TestCase):
         with connect(database_url, autocommit=True) as connection:
             connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
 
+    def test_perfect_cup_counts_rated_brews_across_capture_ids(self) -> None:
+        def rate(device_id: str, sample_id: str, rating: int) -> None:
+            response = self.client.put(
+                "/api/samples/rating",
+                params={"device_id": device_id, "sample_id": sample_id},
+                json={"rating": rating},
+            )
+            self.assertEqual(response.status_code, 200, response.text)
+
+        self.ingest((1, 63.0), device_id="usb-import", sample_id="brew-1", live=False)
+        rate("usb-import", "brew-1", 8)
+        empty_reading = {
+            **firmware_reading(1, None),
+            "broadband_counts": None,
+            "infrared_counts": None,
+        }
+        with connect_database(self.database_url) as connection:
+            store = ReadingStore(connection)
+            store.insert(
+                {
+                    **convert_reading(empty_reading),
+                    "device_id": "sensor-1",
+                    "sample_id": "missing",
+                    "processed_at_utc": datetime.now(UTC).isoformat(),
+                }
+            )
+            demo = store.insert_simulated(
+                {
+                    **convert_reading(firmware_reading(1, 65.0)),
+                    "device_id": "sensor-1",
+                    "sample_id": "demo",
+                    "processed_at_utc": datetime.now(UTC).isoformat(),
+                },
+                "Demo",
+            )
+        rate("sensor-1", "missing", 10)
+        rate(demo.device_id, demo.sample_id, 10)
+
+        self.ingest((1, 57.0), sample_id="unrated", live=False)
+        for number, rating in enumerate((9, 4, 9), start=1):
+            sample_id = f"brew-{number}"
+            self.ingest((1, 61.0), (2, 59.8), sample_id=sample_id, live=False)
+            rate("sensor-1", sample_id, rating)
+
+        locked = self.client.get("/api/perfect-cup")
+        self.assertEqual(locked.status_code, 200, locked.text)
+        self.assertEqual(
+            locked.json(),
+            {
+                "rated_count": 4,
+                "required_ratings": 5,
+                "method": None,
+                "source": None,
+            },
+        )
+
+        rate("sensor-1", "unrated", 5)
+        unlocked = self.client.get("/api/perfect-cup")
+        self.assertEqual(unlocked.status_code, 200, unlocked.text)
+        self.assertEqual(unlocked.headers["Cache-Control"], "no-store")
+        self.assertEqual(unlocked.json()["rated_count"], 5)
+        self.assertEqual(unlocked.json()["method"], "highest_rated")
+        source = unlocked.json()["source"]
+        self.assertEqual(
+            (source["device_id"], source["sample_id"]), ("sensor-1", "brew-3")
+        )
+        profile = self.client.get("/api/samples/profile", params=source)
+        self.assertEqual(profile.status_code, 200, profile.text)
+        self.assertEqual(profile.json()["temperature_c"], 59.8)
+
+        rate("usb-import", "brew-1", 10)
+        updated_source = self.client.get("/api/perfect-cup").json()["source"]
+        self.assertEqual(
+            (updated_source["device_id"], updated_source["sample_id"]),
+            ("usb-import", "brew-1"),
+        )
+
     def test_retains_demo_and_bluetooth_history_after_restart(self) -> None:
         self.assertEqual(self.client.get("/api/health").json(), {"status": "ok"})
         demo = self.client.post("/api/recordings", json={"name": "Demo"})

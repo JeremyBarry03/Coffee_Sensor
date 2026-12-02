@@ -10,6 +10,7 @@ const TABS = [
   { name: 'index', title: 'Live' },
   { name: 'history', title: 'History' },
   { name: 'compare', title: 'Compare' },
+  { name: 'perfect-cup', title: 'Perfect Cup' },
 ] as const;
 
 export default function AppTabs() {

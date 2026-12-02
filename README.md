@@ -44,6 +44,14 @@ uv run backend.main.py
   optical profile, and available temperature history. Pull to refresh the list.
 - **Compare** shows two distinct saved brews side by side and overlays their
   temperature traces when both have multiple measured temperatures.
+- **Perfect Cup** unlocks after five distinct, rated, real brews with usable
+  readings. **Generate ideal cup** shows the readings from the highest-rated
+  brew, with ties going to the latest one.
+  With at least 20 rated temperatures, it can learn a temperature preference.
+  It fits a nearest-centroid classifier on older brews and checks the latest
+  six. If both rating groups are represented and balanced accuracy reaches 75%,
+  it selects a brew rated 8/10 or higher near the learned favorite temperature.
+  **View source brew** opens the saved readings used for the result.
 
 To try the screens without a sensor, use **Create demo sample** on Live. Each
 demo is a single snapshot labeled **Simulated**. Names support up to 80
@@ -158,6 +166,7 @@ A demo is created when requested from the app.
 | `POST /api/bluetooth/samples` | Saves one phone-captured reading from `name`, `device_id`, `received_at`, and the flat firmware fields in `reading` |
 | `POST /api/recordings` | Creates a demo from a body such as `{"name": "Morning coffee"}` and returns the saved sample with status 201 |
 | `GET /api/samples?limit=50&offset=0` | Saved brew summaries, including taste ratings |
+| `GET /api/perfect-cup` | Eligible rating count, unlock threshold, and the selected reference reading once unlocked |
 | `GET /api/samples/profile?device_id=sensor-1&sample_id=brew-001` | Measurements, temperature series, and taste rating for a saved brew |
 | `PUT /api/samples/rating?device_id=sensor-1&sample_id=brew-001` | Saves or replaces the brew's integer rating from 1 to 10, sent as `{"rating": 8}` |
 

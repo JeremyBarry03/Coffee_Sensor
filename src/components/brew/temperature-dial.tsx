@@ -24,14 +24,19 @@ const TICKS = Array.from({ length: TICK_COUNT }, (_, index) => {
   };
 });
 
-export function TemperatureDial({ temperatureC }: { temperatureC: number | null }) {
+interface TemperatureDialProps {
+  temperatureC: number | null;
+  label?: string;
+}
+
+export function TemperatureDial({ temperatureC, label = 'Temperature' }: TemperatureDialProps) {
   const theme = useTheme();
   const value = temperatureC === null ? '—' : formatTemperatureValue(temperatureC);
   const spoken = temperatureC === null ? 'Unavailable' : `${value} degrees Celsius`;
 
   return (
     <View style={styles.frame}>
-      <View accessible accessibilityLabel={`Temperature, ${spoken}`} style={styles.dial}>
+      <View accessible accessibilityLabel={`${label}, ${spoken}`} style={styles.dial}>
         <Svg
           width="100%"
           height="100%"
@@ -49,7 +54,7 @@ export function TemperatureDial({ temperatureC }: { temperatureC: number | null 
             {value}
             {temperatureC !== null ? <ThemedText type="section" style={styles.unit}> °C</ThemedText> : null}
           </ThemedText>
-          <ThemedText style={styles.value}>Temperature</ThemedText>
+          <ThemedText style={styles.value}>{label}</ThemedText>
         </View>
       </View>
     </View>

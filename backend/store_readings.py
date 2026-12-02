@@ -110,6 +110,15 @@ class SampleSummary:
 
 
 @dataclass(frozen=True)
+class RatedBrew:
+    device_id: str
+    sample_id: str
+    reading_id: int
+    rating: int
+    temperature_c: float | None
+
+
+@dataclass(frozen=True)
 class StoredReading:
     """A validated record and its database insertion ID."""
 
@@ -414,6 +423,26 @@ class ReadingStore:
             )
             for row in rows
         ]
+
+    def list_rated_brews(self) -> list[RatedBrew]:
+        """Return one usable snapshot per real rated brew, oldest first."""
+        rows = self._connection.execute(
+            """
+            SELECT s.device_id, s.sample_id, r.id AS reading_id, s.rating, r.temperature_c
+            FROM sample_ratings s
+            LEFT JOIN sample_metadata m USING (device_id, sample_id)
+            CROSS JOIN LATERAL (
+                SELECT id, temperature_c, broadband_counts, infrared_counts, voltage_mv
+                FROM readings WHERE device_id = s.device_id AND sample_id = s.sample_id
+                ORDER BY id DESC LIMIT 1
+            ) r
+            WHERE COALESCE(m.is_simulated, 0) = 0
+                AND (r.temperature_c IS NOT NULL OR r.broadband_counts IS NOT NULL
+                    OR r.infrared_counts IS NOT NULL OR r.voltage_mv IS NOT NULL)
+            ORDER BY r.id
+            """
+        ).fetchall()
+        return [RatedBrew(**row) for row in rows]
 
     def snapshot(
         self, device_id: str, sample_id: str, *, reading_id: int | None = None

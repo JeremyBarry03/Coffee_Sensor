@@ -20,6 +20,13 @@ export interface SampleReference extends SampleIdentity {
   reading_id?: number;
 }
 
+export interface PerfectCup {
+  rated_count: number;
+  required_ratings: number;
+  method: 'highest_rated' | 'learned_temperature' | null;
+  source: (SampleIdentity & { reading_id: number }) | null;
+}
+
 export interface TemperaturePoint {
   elapsed_ms: number;
   temperature_c: number | null;
@@ -113,6 +120,10 @@ async function requestJson<T>(
 
 export function getSamples(signal: AbortSignal): Promise<SampleSummary[]> {
   return requestJson(`/api/samples?limit=${SAMPLE_LIST_LIMIT}`, signal);
+}
+
+export function getPerfectCup(signal: AbortSignal): Promise<PerfectCup> {
+  return requestJson('/api/perfect-cup', signal);
 }
 
 export function getSampleProfile(sample: SampleReference, signal: AbortSignal): Promise<SampleProfile> {
