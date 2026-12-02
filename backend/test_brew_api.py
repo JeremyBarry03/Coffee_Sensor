@@ -16,7 +16,7 @@ from psycopg import connect, sql
 
 from backend.database import connect_database
 from backend.main import create_app
-from backend.store_readings import ReadingStore, main
+from backend.store_readings import MAX_SAMPLE_NOTES_LENGTH, ReadingStore, main
 from firmware.convert_readings import ReadingRecord, convert_reading
 
 
@@ -189,6 +189,63 @@ class BrewApiTests(TestCase):
             profile = client.get("/api/samples/profile", params=brew).json()
             self.assertEqual(profile["rating"], 10)
             self.assertIsNone(profile["recorded_at_utc"])
+
+    def test_notes_migrate_and_persist_by_brew(self) -> None:
+        self.ingest((1, 25.0), (2, 25.5), device_id="sensor-1", live=False)
+        self.ingest((1, 26.0), device_id="sensor-2", live=False)
+        self.app_lifespan.close()
+        with connect_database(self.database_url) as connection:
+            connection.execute("DROP TABLE sample_notes")
+
+        brew = {"device_id": "sensor-1", "sample_id": "capture"}
+        other_brew = {**brew, "device_id": "sensor-2"}
+        profile_route = "/api/samples/profile"
+        notes_route = "/api/samples/notes"
+        notes = "Café with a cherry aroma ☕\nGrind finer next time."
+
+        with TestClient(create_app()) as client:
+            self.assertEqual(client.get(profile_route, params=brew).json()["notes"], "")
+            rating = client.put("/api/samples/rating", params=brew, json={"rating": 8})
+            self.assertEqual(rating.status_code, 200, rating.text)
+            history = client.get("/api/samples").json()
+            for value in ("First draft", notes, notes):
+                saved = client.put(notes_route, params=brew, json={"notes": value})
+                self.assertEqual(saved.status_code, 200, saved.text)
+                self.assertEqual(saved.json(), {"notes": value})
+            self.assertEqual(client.get("/api/samples").json(), history)
+
+            for invalid in (
+                None,
+                42,
+                "bad\x00note",
+                "x" * (MAX_SAMPLE_NOTES_LENGTH + 1),
+            ):
+                with self.subTest(invalid=type(invalid).__name__):
+                    response = client.put(
+                        notes_route, params=brew, json={"notes": invalid}
+                    )
+                    self.assertEqual(response.status_code, 422, response.text)
+            missing = client.put(
+                notes_route,
+                params={**brew, "device_id": "missing"},
+                json={"notes": notes},
+            )
+            self.assertEqual(missing.status_code, 404, missing.text)
+
+        with TestClient(create_app()) as client:
+            profile = client.get(profile_route, params=brew).json()
+            self.assertEqual(profile["notes"], notes)
+            self.assertEqual(profile["rating"], 8)
+            pinned = client.get(
+                profile_route, params={**brew, "reading_id": profile["reading_id"] - 1}
+            )
+            self.assertEqual(pinned.json()["notes"], notes)
+            self.assertEqual(
+                client.get(profile_route, params=other_brew).json()["notes"], ""
+            )
+            cleared = client.put(notes_route, params=brew, json={"notes": ""})
+            self.assertEqual(cleared.status_code, 200, cleared.text)
+            self.assertEqual(client.get(profile_route, params=brew).json()["notes"], "")
 
     def test_imports_and_demos_are_available_without_a_live_feed(self) -> None:
         self.ingest((1, 25.0), live=False)

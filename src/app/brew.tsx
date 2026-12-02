@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrewLoadStatus } from '~/components/brew/load-status';
 import { MeasurementTable } from '~/components/brew/measurement-table';
+import { BrewNotes } from '~/components/brew/notes';
 import { BrewRating } from '~/components/brew/rating';
 import { BrewScreen, brewScreenStyles } from '~/components/brew/screen';
 import { SensorDetails } from '~/components/brew/sensor-details';
@@ -27,7 +28,7 @@ export default function BrewDetailScreen() {
 
   return (
     <SafeAreaView style={brewScreenStyles.fill} edges={['left', 'right', 'bottom']}>
-      <BrewScreen title={brew?.display_name ?? 'Brew details'}>
+      <BrewScreen title={brew?.display_name ?? 'Brew details'} automaticallyAdjustKeyboardInsets>
         <BrewLoadStatus loading={loading} error={error} onRetry={refresh} />
         {!reference ? (
           <Link href="/history">
@@ -49,6 +50,9 @@ export default function BrewDetailScreen() {
               <OpticalChart brew={brew} />
               <MeasurementTable profiles={[brew]} measurements={[ELECTRICAL_MEASUREMENT]} />
             </SensorDetails>
+            {brew.notes !== undefined ? (
+              <BrewNotes key={sampleKey(brew)} sample={brew} notes={brew.notes} />
+            ) : null}
             {hasTemperatureTrend(temperatures) ? (
               <View style={styles.plot}>
                 <ThemedText type="section" accessibilityRole="header">Temperature over time</ThemedText>

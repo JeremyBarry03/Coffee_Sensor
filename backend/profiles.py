@@ -3,9 +3,14 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from backend.store_readings import LiveWindow, StoredReading, TemperaturePoint
+from backend.store_readings import (
+    MAX_SAMPLE_NOTES_LENGTH,
+    LiveWindow,
+    StoredReading,
+    TemperaturePoint,
+)
 
 LIVE_FRESHNESS_SECONDS = 10
 MILLISECONDS_PER_SECOND = 1000
@@ -37,6 +42,7 @@ class SampleProfile(BaseModel):
     recorded_at_utc: datetime | None
     is_simulated: bool
     rating: int | None
+    notes: str
     temperature_c: float | None
     electrical_signal_mv: float | None
     optical: OpticalProfile
@@ -54,6 +60,19 @@ class SampleRating(BaseModel):
     """The integer taste score a user assigns to a saved brew."""
 
     rating: int = Field(strict=True, ge=1, le=10)
+
+
+class SampleNotes(BaseModel):
+    """The user's multiline notes for a saved brew."""
+
+    notes: str = Field(strict=True, max_length=MAX_SAMPLE_NOTES_LENGTH)
+
+    @field_validator("notes")
+    @classmethod
+    def reject_null_bytes(cls, notes: str) -> str:
+        if "\x00" in notes:
+            raise ValueError("Notes cannot contain null characters")
+        return notes
 
 
 def build_live_readings(window: LiveWindow) -> LiveReadings:
@@ -91,6 +110,7 @@ def build_sample_profile(
         ),
         is_simulated=stored.is_simulated,
         rating=stored.rating,
+        notes=stored.notes,
         temperature_c=reading["temperature_c"],
         electrical_signal_mv=reading["tds"]["voltage_mv"],
         optical=OpticalProfile(**reading["light"]),

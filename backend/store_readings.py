@@ -62,6 +62,16 @@ CREATE TABLE IF NOT EXISTS sample_ratings (
 )
 """
 
+MAX_SAMPLE_NOTES_LENGTH = 2000
+CREATE_SAMPLE_NOTES_TABLE = f"""
+CREATE TABLE IF NOT EXISTS sample_notes (
+    device_id TEXT NOT NULL,
+    sample_id TEXT NOT NULL,
+    notes TEXT NOT NULL CHECK (char_length(notes) <= {MAX_SAMPLE_NOTES_LENGTH}),
+    PRIMARY KEY (device_id, sample_id)
+)
+"""
+
 READING_COLUMNS = """
     device_id, sample_id, processed_at_utc, version, sequence, uptime_ms,
     temperature_c, broadband_counts, infrared_counts, gain, integration_ms,
@@ -109,6 +119,7 @@ class StoredReading:
     recorded_at_utc: str | None = None
     is_simulated: bool = False
     rating: int | None = None
+    notes: str = ""
 
 
 @dataclass(frozen=True)
@@ -177,6 +188,7 @@ class ReadingStore:
             )
             self._connection.execute(CREATE_SAMPLE_METADATA_TABLE)
             self._connection.execute(CREATE_SAMPLE_RATINGS_TABLE)
+            self._connection.execute(CREATE_SAMPLE_NOTES_TABLE)
             self._connection.execute(
                 "CREATE INDEX IF NOT EXISTS readings_sample_id "
                 "ON readings (device_id, sample_id, id)"
@@ -349,6 +361,22 @@ class ReadingStore:
             )
             return result.rowcount == 1
 
+    def set_notes(self, device_id: str, sample_id: str, notes: str) -> bool:
+        """Save notes only for a brew with saved readings."""
+        result = self._connection.execute(
+            """
+            INSERT INTO sample_notes (device_id, sample_id, notes)
+            SELECT %s, %s, %s
+            WHERE EXISTS (
+                SELECT 1 FROM readings WHERE device_id = %s AND sample_id = %s
+            )
+            ON CONFLICT (device_id, sample_id)
+            DO UPDATE SET notes = excluded.notes
+            """,
+            (device_id, sample_id, notes, device_id, sample_id),
+        )
+        return result.rowcount == 1
+
     def list_samples(
         self, limit: int, offset: int, *, sample: tuple[str, str] | None = None
     ) -> list[SampleSummary]:
@@ -397,10 +425,11 @@ class ReadingStore:
         """
         query = (
             "SELECT r.*, m.display_name, m.recorded_at_utc, "
-            "COALESCE(m.is_simulated, 0) AS is_simulated, s.rating "
+            "COALESCE(m.is_simulated, 0) AS is_simulated, s.rating, COALESCE(n.notes, '') AS notes "
             "FROM readings r LEFT JOIN sample_metadata m "
             "ON r.device_id = m.device_id AND r.sample_id = m.sample_id "
             "LEFT JOIN sample_ratings s ON r.device_id = s.device_id AND r.sample_id = s.sample_id "
+            "LEFT JOIN sample_notes n ON r.device_id = n.device_id AND r.sample_id = n.sample_id "
             "WHERE r.device_id = %s AND r.sample_id = %s"
         )
         parameters: tuple[str | int, ...] = (device_id, sample_id)
@@ -419,6 +448,7 @@ class ReadingStore:
             recorded_at_utc=row["recorded_at_utc"],
             is_simulated=bool(row["is_simulated"]),
             rating=row["rating"],
+            notes=row["notes"],
         )
 
 

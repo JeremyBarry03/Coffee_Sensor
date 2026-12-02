@@ -5,7 +5,7 @@ import { ThemedText } from '~/components/themed-text';
 import { ThemedView } from '~/components/themed-view';
 import { MAX_CONTENT_WIDTH, Spacing } from '~/constants/theme';
 
-interface BrewScreenProps extends Pick<ScrollViewProps, 'refreshControl'> {
+interface BrewScreenProps extends Pick<ScrollViewProps, 'refreshControl' | 'automaticallyAdjustKeyboardInsets'> {
   title: string;
   children: ReactNode;
 }
@@ -14,10 +14,11 @@ export function BrewHeading({ children }: { children: string }) {
   return <ThemedText type="title" accessibilityRole="header">{children}</ThemedText>;
 }
 
-export function BrewScreen({ title, children, refreshControl }: BrewScreenProps) {
+export function BrewScreen({ title, children, refreshControl, automaticallyAdjustKeyboardInsets }: BrewScreenProps) {
   return (
     <ThemedView style={brewScreenStyles.fill}>
       <ScrollView
+        automaticallyAdjustKeyboardInsets={automaticallyAdjustKeyboardInsets}
         contentContainerStyle={brewScreenStyles.content}
         refreshControl={refreshControl}
         keyboardShouldPersistTaps="handled">
