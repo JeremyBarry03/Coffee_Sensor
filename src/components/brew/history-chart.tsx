@@ -21,11 +21,11 @@ type OpticalMeasurement = (typeof OPTICAL_MEASUREMENTS)[number];
 export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[] }) {
   const theme = useTheme();
   const { fontScale } = useWindowDimensions();
-  const [metric, setMetric] = useState<OpticalMeasurement>(OPTICAL_MEASUREMENTS[0]);
+  const [selectedMetric, setSelectedMetric] = useState<OpticalMeasurement | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const load = useMemo(() => {
-    const recent = samples.filter((sample) => sample.is_simulated).slice(0, MAX_CHART_BREWS).reverse();
-    if (recent.length < 2) return null;
+    const recent = samples.filter((sample) => !sample.is_simulated).slice(0, MAX_CHART_BREWS).reverse();
+    if (recent.length === 0) return null;
 
     return (signal: AbortSignal) => Promise.all(recent.map(async (sample) => {
       const profile = await getSampleProfile({
@@ -43,6 +43,9 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
   }, [samples]);
 
   const { data, loading, error, refresh } = useBrewRequest(load);
+  const metric = selectedMetric ?? OPTICAL_MEASUREMENTS.find((option) =>
+    data?.some(({ profile }) => option.value(profile) !== null),
+  ) ?? OPTICAL_MEASUREMENTS[0];
   const points = (data ?? []).flatMap((brew) => {
     const value = metric.value(brew.profile);
     return value === null ? [] : [{ ...brew, value }];
@@ -60,17 +63,14 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
 
   return (
     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.divider }]}>
-      <View style={styles.heading}>
-        <ThemedText type="section" accessibilityRole="header">Recent brews</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">Simulated</ThemedText>
-      </View>
+      <ThemedText type="section" accessibilityRole="header">Recent brews</ThemedText>
       <BrewLoadStatus loading={loading && data === null} error={error} onRetry={refresh} />
-      {!load || (data && points.length < 2) ? (
+      {!load ? (
         <ThemedText type="small" themeColor="textSecondary">
-          Save at least two demo brews to see them here.
+          Save a brew from your sensor to see it here.
         </ThemedText>
       ) : null}
-      {points.length >= 2 && selected ? (
+      {data ? (
         <>
           <View style={styles.tabs} accessibilityRole="tablist">
             {OPTICAL_MEASUREMENTS.map((option) => {
@@ -80,7 +80,7 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
                   key={option.key}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: active }}
-                  onPress={() => setMetric(option)}
+                  onPress={() => setSelectedMetric(option)}
                   style={({ pressed }) => [styles.tab, {
                     backgroundColor: active ? theme.text : theme.background,
                     borderColor: active ? theme.text : theme.divider,
@@ -93,6 +93,13 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
             })}
           </View>
           <ThemedText type="small" themeColor="textSecondary">{metric.description}</ThemedText>
+          {points.length === 0 ? (
+            <ThemedText type="small" themeColor="textSecondary">No readings for this metric in recent brews.</ThemedText>
+          ) : null}
+        </>
+      ) : null}
+      {selected ? (
+        <>
           <View style={[styles.plotRow, { height: plotHeight }]}>
             <View style={styles.axisLabels} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
               {ticks.map((tick) => (
@@ -151,7 +158,6 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
 
 const styles = StyleSheet.create({
   card: { gap: Spacing.sm, padding: Spacing.md, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16 },
-  heading: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', flexWrap: 'wrap', gap: Spacing.sm },
   tabs: { flexDirection: 'row', gap: Spacing.sm },
   tab: {
     flex: 1, minHeight: MIN_TOUCH_HEIGHT, justifyContent: 'center', padding: Spacing.xs,

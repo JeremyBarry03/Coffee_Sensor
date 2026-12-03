@@ -86,10 +86,6 @@ function lightFraction(brew: BrewMeasurements): number | null {
   return broadband_counts / WATER_LIGHT_REFERENCE.broadbandCounts;
 }
 
-function formatReferenceTds(value: number): string {
-  return `≈${TDS_PERCENT.format(value)}`;
-}
-
 export function formatTemperatureValue(temperatureC: number): string {
   return TEMPERATURE_DECIMAL.format(temperatureC);
 }
@@ -98,7 +94,6 @@ export function formatMeasurement(brew: BrewMeasurements | null, measurement: Me
   if (!brew) return '—';
   const value = measurement.value(brew);
   if (value === null) return 'Unavailable';
-  if (measurement.key === 'tds' && brew.tds?.source === 'dilution') return formatReferenceTds(value);
   if ('format' in measurement) {
     return measurement.format(value);
   }
@@ -134,6 +129,6 @@ export function sampleListCaption(sample: SampleSummary): string {
   return [
     sample.is_simulated ? 'Simulated' : null,
     date && (sample.recorded_at_utc ? date : `Saved ${date}`),
-    sample.tds?.source === 'dilution' ? `TDS ${formatReferenceTds(sample.tds.fraction)}` : null,
+    sample.tds?.source === 'dilution' ? `TDS ${TDS_PERCENT.format(sample.tds.fraction)}` : null,
   ].filter(Boolean).join(' · ');
 }

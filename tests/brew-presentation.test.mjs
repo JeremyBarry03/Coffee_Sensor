@@ -94,7 +94,7 @@ test('shows the API dilution TDS in details and History, including zero', () => 
       recorded_at_utc: null,
       tds: { fraction, source: 'dilution' },
     };
-    const value = `≈${tdsPercent.format(fraction)}`;
+    const value = tdsPercent.format(fraction);
 
     assert.equal(formatMeasurement(profile, tds), value);
     assert.equal(sampleListCaption(profile), `TDS ${value}`);
