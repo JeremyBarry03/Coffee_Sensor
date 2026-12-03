@@ -12,6 +12,14 @@ from psycopg import Connection, DatabaseError
 from psycopg import Error as PostgresError
 
 from backend.database import connect_database, get_database_url
+from backend.tds import (
+    REFERENCE_DEVICE_ID,
+    REFERENCE_DILUTIONS,
+    REFERENCE_SAMPLE_ID,
+    REFERENCE_TDS_FRACTION,
+    Tds,
+    estimate_tds,
+)
 from firmware.convert_readings import (
     EXIT_FAILURE,
     EXIT_SUCCESS,
@@ -72,6 +80,34 @@ CREATE TABLE IF NOT EXISTS sample_notes (
 )
 """
 
+CREATE_TDS_REFERENCES_TABLE = """
+CREATE TABLE IF NOT EXISTS tds_references (
+    device_id TEXT NOT NULL,
+    sample_id TEXT NOT NULL,
+    tds_fraction DOUBLE PRECISION NOT NULL CHECK (tds_fraction BETWEEN 0 AND 1),
+    PRIMARY KEY (device_id, sample_id),
+    FOREIGN KEY (device_id, sample_id) REFERENCES sample_metadata ON DELETE CASCADE
+)
+"""
+
+CREATE_TDS_DILUTIONS_TABLE = """
+CREATE TABLE IF NOT EXISTS tds_dilutions (
+    device_id TEXT NOT NULL,
+    sample_id TEXT NOT NULL,
+    reference_sample_id TEXT NOT NULL,
+    coffee_fraction DOUBLE PRECISION NOT NULL CHECK (coffee_fraction BETWEEN 0 AND 1),
+    PRIMARY KEY (device_id, sample_id),
+    FOREIGN KEY (device_id, sample_id) REFERENCES sample_metadata ON DELETE CASCADE,
+    FOREIGN KEY (device_id, reference_sample_id) REFERENCES tds_references ON DELETE CASCADE
+)
+"""
+
+TDS_COLUMNS = "t.tds_fraction AS reference_tds_fraction, d.coffee_fraction"
+TDS_JOINS = """
+LEFT JOIN tds_dilutions d ON r.device_id = d.device_id AND r.sample_id = d.sample_id
+LEFT JOIN tds_references t ON d.device_id = t.device_id AND d.reference_sample_id = t.sample_id
+"""
+
 READING_COLUMNS = """
     device_id, sample_id, processed_at_utc, version, sequence, uptime_ms,
     temperature_c, broadband_counts, infrared_counts, gain, integration_ms,
@@ -107,6 +143,7 @@ class SampleSummary:
     is_simulated: bool
     latest_processed_at_utc: str
     rating: int | None = None
+    tds: Tds | None = None
 
 
 @dataclass(frozen=True)
@@ -116,6 +153,11 @@ class RatedBrew:
     reading_id: int
     rating: int
     temperature_c: float | None
+    broadband_counts: int | None = None
+    infrared_counts: int | None = None
+    voltage_mv: float | None = None
+    gain: int | None = None
+    integration_ms: int | None = None
 
 
 @dataclass(frozen=True)
@@ -129,6 +171,7 @@ class StoredReading:
     is_simulated: bool = False
     rating: int | None = None
     notes: str = ""
+    tds: Tds | None = None
 
 
 @dataclass(frozen=True)
@@ -152,6 +195,15 @@ def _reading_record(row: ReadingRow) -> ReadingRecord:
         "sample_id": row["sample_id"],
         "processed_at_utc": row["processed_at_utc"],
     }
+
+
+def _sample_tds(row: ReadingRow) -> Tds | None:
+    return estimate_tds(
+        is_simulated=bool(row["is_simulated"]),
+        broadband_counts=row["broadband_counts"],
+        reference_tds_fraction=row["reference_tds_fraction"],
+        coffee_fraction=row["coffee_fraction"],
+    )
 
 
 def _continuous_window(rows: Sequence[ReadingRow]) -> Sequence[ReadingRow]:
@@ -198,6 +250,13 @@ class ReadingStore:
             self._connection.execute(CREATE_SAMPLE_METADATA_TABLE)
             self._connection.execute(CREATE_SAMPLE_RATINGS_TABLE)
             self._connection.execute(CREATE_SAMPLE_NOTES_TABLE)
+            self._connection.execute(CREATE_TDS_REFERENCES_TABLE)
+            self._connection.execute(CREATE_TDS_DILUTIONS_TABLE)
+            self._connection.execute(
+                "CREATE INDEX IF NOT EXISTS tds_dilutions_reference "
+                "ON tds_dilutions (device_id, reference_sample_id)"
+            )
+            self._seed_tds_references()
             self._connection.execute(
                 "CREATE INDEX IF NOT EXISTS readings_sample_id "
                 "ON readings (device_id, sample_id, id)"
@@ -205,6 +264,38 @@ class ReadingStore:
             self._connection.execute(
                 "CREATE INDEX IF NOT EXISTS live_readings_sample_id "
                 "ON live_readings (device_id, sample_id, id)"
+            )
+
+    def _seed_tds_references(self) -> None:
+        """Backfill the known samples without replacing stored assumptions."""
+        self._connection.execute(
+            """
+            INSERT INTO tds_references (device_id, sample_id, tds_fraction)
+            SELECT device_id, sample_id, %s FROM sample_metadata
+            WHERE device_id = %s AND sample_id = %s AND is_simulated = 0
+            ON CONFLICT (device_id, sample_id) DO NOTHING
+            """,
+            (REFERENCE_TDS_FRACTION, REFERENCE_DEVICE_ID, REFERENCE_SAMPLE_ID),
+        )
+        with self._connection.cursor() as cursor:
+            cursor.executemany(
+                """
+                INSERT INTO tds_dilutions (device_id, sample_id, reference_sample_id, coffee_fraction)
+                SELECT m.device_id, m.sample_id, t.sample_id, %s
+                FROM sample_metadata m JOIN tds_references t ON m.device_id = t.device_id
+                WHERE t.sample_id = %s AND m.device_id = %s AND m.sample_id = %s
+                    AND m.is_simulated = 0
+                ON CONFLICT (device_id, sample_id) DO NOTHING
+                """,
+                [
+                    (
+                        coffee_fraction,
+                        REFERENCE_SAMPLE_ID,
+                        REFERENCE_DEVICE_ID,
+                        sample_id,
+                    )
+                    for sample_id, coffee_fraction in REFERENCE_DILUTIONS
+                ],
             )
 
     def insert(self, reading: ReadingRecord) -> None:
@@ -279,6 +370,10 @@ class ReadingStore:
             recorded_at_utc=latest["processed_at_utc"],
             is_simulated=is_simulated,
             latest_processed_at_utc=latest["processed_at_utc"],
+            tds=estimate_tds(
+                is_simulated=is_simulated,
+                broadband_counts=latest["light"]["broadband_counts"],
+            ),
         )
 
     def save_live_sample(
@@ -401,10 +496,12 @@ class ReadingStore:
             )
             SELECT r.device_id, r.sample_id, g.reading_count, g.latest_id,
                 r.processed_at_utc, COALESCE(m.display_name, r.sample_id) AS display_name,
-                m.recorded_at_utc, COALESCE(m.is_simulated, 0) AS is_simulated, s.rating
+                m.recorded_at_utc, COALESCE(m.is_simulated, 0) AS is_simulated, s.rating,
+                r.broadband_counts, {TDS_COLUMNS}
             FROM sample_groups g JOIN readings r ON r.id = g.latest_id
             LEFT JOIN sample_metadata m ON r.device_id = m.device_id AND r.sample_id = m.sample_id
             LEFT JOIN sample_ratings s ON r.device_id = s.device_id AND r.sample_id = s.sample_id
+            {TDS_JOINS}
             ORDER BY g.latest_id DESC
             """,
             (*(sample or ()), limit, offset),
@@ -420,6 +517,7 @@ class ReadingStore:
                 is_simulated=bool(row["is_simulated"]),
                 latest_processed_at_utc=row["processed_at_utc"],
                 rating=row["rating"],
+                tds=_sample_tds(row),
             )
             for row in rows
         ]
@@ -428,11 +526,13 @@ class ReadingStore:
         """Return one usable snapshot per real rated brew, oldest first."""
         rows = self._connection.execute(
             """
-            SELECT s.device_id, s.sample_id, r.id AS reading_id, s.rating, r.temperature_c
+            SELECT s.device_id, s.sample_id, r.id AS reading_id, s.rating, r.temperature_c,
+                r.broadband_counts, r.infrared_counts, r.voltage_mv, r.gain, r.integration_ms
             FROM sample_ratings s
             LEFT JOIN sample_metadata m USING (device_id, sample_id)
             CROSS JOIN LATERAL (
-                SELECT id, temperature_c, broadband_counts, infrared_counts, voltage_mv
+                SELECT id, temperature_c, broadband_counts, infrared_counts, voltage_mv,
+                    gain, integration_ms
                 FROM readings WHERE device_id = s.device_id AND sample_id = s.sample_id
                 ORDER BY id DESC LIMIT 1
             ) r
@@ -454,11 +554,13 @@ class ReadingStore:
         """
         query = (
             "SELECT r.*, m.display_name, m.recorded_at_utc, "
-            "COALESCE(m.is_simulated, 0) AS is_simulated, s.rating, COALESCE(n.notes, '') AS notes "
+            "COALESCE(m.is_simulated, 0) AS is_simulated, s.rating, COALESCE(n.notes, '') AS notes, "
+            f"{TDS_COLUMNS} "
             "FROM readings r LEFT JOIN sample_metadata m "
             "ON r.device_id = m.device_id AND r.sample_id = m.sample_id "
             "LEFT JOIN sample_ratings s ON r.device_id = s.device_id AND r.sample_id = s.sample_id "
             "LEFT JOIN sample_notes n ON r.device_id = n.device_id AND r.sample_id = n.sample_id "
+            f"{TDS_JOINS}"
             "WHERE r.device_id = %s AND r.sample_id = %s"
         )
         parameters: tuple[str | int, ...] = (device_id, sample_id)
@@ -478,6 +580,7 @@ class ReadingStore:
             is_simulated=bool(row["is_simulated"]),
             rating=row["rating"],
             notes=row["notes"],
+            tds=_sample_tds(row),
         )
 
 

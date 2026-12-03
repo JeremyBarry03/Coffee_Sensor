@@ -47,10 +47,13 @@ uv run backend.main.py
 - **Perfect Cup** unlocks after five distinct, rated, real brews with usable
   readings. **Generate ideal cup** shows the readings from the highest-rated
   brew, with ties going to the latest one.
-  With at least 20 rated temperatures, it can learn a temperature preference.
-  It fits a nearest-centroid classifier on older brews and checks the latest
-  six. If both rating groups are represented and balanced accuracy reaches 75%,
-  it selects a brew rated 8/10 or higher near the learned favorite temperature.
+  With at least 20 usable rated brews, logistic regression can learn from
+  temperature, raw optical counts, and electrical voltage. It uses optical
+  counts at the most common gain and integration time in training, fills
+  missing values from the training medians, and scales each measurement.
+  It trains on older brews and checks the latest six. If both rating groups
+  are represented and balanced accuracy reaches 75%, it selects the saved
+  brew rated 8/10 or higher that scores best under the model.
   **View source brew** opens the saved readings used for the result.
 
 To try the screens without a sensor, use **Create demo sample** on Live. Each
@@ -173,6 +176,15 @@ A demo is created when requested from the app.
 A saved sample is identified by the device ID and sample ID together.
 URL-encode both IDs when building requests. The sample list is ordered by
 latest insertion with a default page size of 50 and a maximum of 200.
+
+Saved brew summaries and profiles return `tds` as `null` or an object
+with a mass `fraction` and a `source` of `dilution` or `simulated`.
+For example, a fraction of `0.0125` displays as `1.25%`. On startup,
+the API backfills the original calibration samples when they exist,
+preserving any TDS reference already stored in Postgres. Dilution estimates
+use the stored TDS assumption and known coffee fraction. Live sensor
+readings have no TDS estimate. Deploy the API before distributing an app
+version that reads this field.
 
 The profile defaults to the latest inserted reading. An optional positive
 `reading_id` selects a specific snapshot. An unknown sample or a reading ID

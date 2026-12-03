@@ -65,9 +65,9 @@ export default function PerfectCupScreen() {
         <View style={styles.section}>
           <ThemedText type="section">Ready to generate</ThemedText>
           <ThemedText themeColor="textSecondary">
-            {cup.data?.method === 'learned_temperature'
-              ? 'Find a highly rated brew close to the temperature you tend to prefer.'
-              : 'Find the readings from your highest-rated brew.'}
+            {cup.data?.method === 'highest_rated'
+              ? 'Find the readings from your highest-rated brew.'
+              : 'Find a highly rated brew whose readings match your preferences.'}
           </ThemedText>
           <BrewButton
             title="Generate ideal cup"

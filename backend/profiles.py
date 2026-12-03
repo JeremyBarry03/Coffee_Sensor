@@ -11,6 +11,7 @@ from backend.store_readings import (
     StoredReading,
     TemperaturePoint,
 )
+from backend.tds import Tds
 
 LIVE_FRESHNESS_SECONDS = 10
 MILLISECONDS_PER_SECOND = 1000
@@ -47,6 +48,7 @@ class SampleProfile(BaseModel):
     electrical_signal_mv: float | None
     optical: OpticalProfile
     temperatures: list[TemperaturePoint]
+    tds: Tds | None = None
 
 
 class LiveReadings(BaseModel):
@@ -115,4 +117,5 @@ def build_sample_profile(
         electrical_signal_mv=reading["tds"]["voltage_mv"],
         optical=OpticalProfile(**reading["light"]),
         temperatures=list(temperatures),
+        tds=stored.tds,
     )

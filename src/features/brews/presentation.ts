@@ -6,7 +6,15 @@ const TEMPERATURE_DECIMAL = new Intl.NumberFormat(undefined, {
 });
 const MEASUREMENT_NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const LIGHT_PERCENT = new Intl.NumberFormat(undefined, { style: 'percent' });
-const STRENGTH_PERCENT = new Intl.NumberFormat(undefined, {
+// Saved Water sample from the December 2 calibration. Only apply this
+// reference to readings from the same sensor at the same optical settings.
+const WATER_LIGHT_REFERENCE = {
+  deviceId: 'ble:F34176BB-9E6E-8A89-752C-BF00B96C7BEC',
+  broadbandCounts: 236,
+  gain: 25,
+  integrationMs: 300,
+};
+const TDS_PERCENT = new Intl.NumberFormat(undefined, {
   style: 'percent',
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -24,16 +32,17 @@ export const TEMPERATURE_MEASUREMENT = {
 
 export const OPTICAL_MEASUREMENTS = [
   {
-    key: 'strength', label: 'Brew strength', chartLabel: 'Strength',
-    description: 'Grams of dissolved coffee per 100 g of brew.',
-    value: demoStrengthFraction, format: (value: number) => `${STRENGTH_PERCENT.format(value)} TDS`,
-    setup: 'Calibrate to estimate', chartMaximum: 0.02,
+    key: 'tds', label: 'TDS', chartLabel: 'TDS',
+    description: 'Dissolved solids by weight. Approximate values use the reference brew and its known dilution.',
+    value: (brew: BrewMeasurements) => brew.tds?.fraction ?? null,
+    format: (value: number) => TDS_PERCENT.format(value),
+    chartMaximum: 0.02,
   },
   {
     key: 'light', label: 'Light through brew', chartLabel: 'Light through brew',
     description: 'How much light passes through the brew compared with plain water.',
-    value: demoLightFraction, format: (value: number) => LIGHT_PERCENT.format(value),
-    setup: 'Measure plain water', chartMaximum: 1,
+    value: lightFraction, format: (value: number) => LIGHT_PERCENT.format(value),
+    chartMaximum: 1,
   },
 ] as const;
 
@@ -48,6 +57,8 @@ export const OPTICAL_CHANNELS = [
   { key: 'infrared', label: 'Infrared', value: (brew: BrewMeasurements) => brew.optical.infrared_counts, unit: 'counts' },
 ] as const;
 
+export const LIVE_BREW_MEASUREMENTS = [ELECTRICAL_MEASUREMENT, OPTICAL_MEASUREMENTS[1]] as const;
+
 export const SENSOR_MEASUREMENTS = [ELECTRICAL_MEASUREMENT, ...OPTICAL_CHANNELS] as const;
 
 export type Measurement = (typeof BREW_MEASUREMENTS)[number] | (typeof SENSOR_MEASUREMENTS)[number];
@@ -60,10 +71,23 @@ function demoLightFraction(brew: BrewMeasurements): number | null {
   return counts === null ? null : counts / 20_000;
 }
 
-function demoStrengthFraction(brew: BrewMeasurements): number | null {
-  const light = demoLightFraction(brew);
-  // Preview values from 1.00% to 1.60% TDS, using a fictional relationship.
-  return light === null ? null : 0.01 + (1 - light) * 0.006;
+function lightFraction(brew: BrewMeasurements): number | null {
+  if (brew.is_simulated) return demoLightFraction(brew);
+
+  const { broadband_counts, gain, integration_ms } = brew.optical;
+  if (
+    brew.device_id?.toUpperCase() !== WATER_LIGHT_REFERENCE.deviceId.toUpperCase()
+    || gain !== WATER_LIGHT_REFERENCE.gain
+    || integration_ms !== WATER_LIGHT_REFERENCE.integrationMs
+    || broadband_counts === null
+    || broadband_counts >= 65535
+  ) return null;
+
+  return broadband_counts / WATER_LIGHT_REFERENCE.broadbandCounts;
+}
+
+function formatReferenceTds(value: number): string {
+  return `≈${TDS_PERCENT.format(value)}`;
 }
 
 export function formatTemperatureValue(temperatureC: number): string {
@@ -73,11 +97,11 @@ export function formatTemperatureValue(temperatureC: number): string {
 export function formatMeasurement(brew: BrewMeasurements | null, measurement: Measurement): string {
   if (!brew) return '—';
   const value = measurement.value(brew);
-  if ('format' in measurement) {
-    if (value !== null) return measurement.format(value);
-    return brew.is_simulated ? 'Unavailable' : measurement.setup;
-  }
   if (value === null) return 'Unavailable';
+  if (measurement.key === 'tds' && brew.tds?.source === 'dilution') return formatReferenceTds(value);
+  if ('format' in measurement) {
+    return measurement.format(value);
+  }
   const number = measurement.key === 'temperature'
     ? formatTemperatureValue(value)
     : MEASUREMENT_NUMBER.format(value);
@@ -110,5 +134,6 @@ export function sampleListCaption(sample: SampleSummary): string {
   return [
     sample.is_simulated ? 'Simulated' : null,
     date && (sample.recorded_at_utc ? date : `Saved ${date}`),
+    sample.tds?.source === 'dilution' ? `TDS ${formatReferenceTds(sample.tds.fraction)}` : null,
   ].filter(Boolean).join(' · ');
 }

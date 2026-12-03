@@ -17,6 +17,7 @@ from psycopg import connect, sql
 from backend.database import connect_database
 from backend.main import create_app
 from backend.store_readings import MAX_SAMPLE_NOTES_LENGTH, ReadingStore, main
+from backend.tds import REFERENCE_DEVICE_ID, REFERENCE_DILUTIONS, REFERENCE_SAMPLE_ID
 from firmware.convert_readings import ReadingRecord, convert_reading
 
 
@@ -156,11 +157,53 @@ class BrewApiTests(TestCase):
             ("usb-import", "brew-1"),
         )
 
+    def test_perfect_cup_uses_stored_optical_readings_to_select_a_reference(
+        self,
+    ) -> None:
+        for number in range(1, 21):
+            favorite = number % 2 == 0
+            saved = self.client.post(
+                "/api/bluetooth/samples",
+                json={
+                    "device_id": "sensor-1",
+                    "received_at": "2026-11-24T15:00:00Z",
+                    "name": f"Brew {number}",
+                    "reading": {
+                        **firmware_reading(number, 60.0),
+                        "broadband_counts": 1000 if favorite else 100,
+                    },
+                },
+            )
+            self.assertEqual(saved.status_code, 201, saved.text)
+            brew = saved.json()
+            rating = self.client.put(
+                "/api/samples/rating",
+                params={"device_id": brew["device_id"], "sample_id": brew["sample_id"]},
+                json={"rating": 10 if number == 1 else 9 if favorite else 5},
+            )
+            self.assertEqual(rating.status_code, 200, rating.text)
+
+        cup = self.client.get("/api/perfect-cup")
+        self.assertEqual(cup.status_code, 200, cup.text)
+        self.assertEqual(cup.json()["method"], "learned_preference")
+        profile = self.client.get("/api/samples/profile", params=cup.json()["source"])
+        self.assertEqual(profile.status_code, 200, profile.text)
+        self.assertEqual(profile.json()["display_name"], "Brew 20")
+
     def test_retains_demo_and_bluetooth_history_after_restart(self) -> None:
         self.assertEqual(self.client.get("/api/health").json(), {"status": "ok"})
         demo = self.client.post("/api/recordings", json={"name": "Demo"})
         self.assertEqual(demo.status_code, 201, demo.text)
         demo_brew = demo.json()
+        self.assertEqual(demo_brew["tds"]["source"], "simulated")
+        demo_profile = self.client.get(
+            "/api/samples/profile",
+            params={
+                "device_id": demo_brew["device_id"],
+                "sample_id": demo_brew["sample_id"],
+            },
+        )
+        self.assertEqual(demo_profile.json()["tds"], demo_brew["tds"])
         score = self.client.put(
             "/api/samples/rating",
             params={
@@ -205,6 +248,63 @@ class BrewApiTests(TestCase):
             )
             self.assertEqual(profile.status_code, 200, profile.text)
             self.assertEqual(profile.json()["temperature_c"], 29.4)
+
+    def test_saved_tds_is_backfilled_and_uses_the_stored_reference(self) -> None:
+        sample_identities = [
+            (REFERENCE_DEVICE_ID, sample_id) for sample_id, _ in REFERENCE_DILUTIONS
+        ]
+        sample_identities.append(("other-device", REFERENCE_SAMPLE_ID))
+        with connect_database(self.database_url) as connection:
+            store = ReadingStore(connection)
+            for device_id, sample_id in sample_identities:
+                store.save_bluetooth_sample(
+                    {
+                        **convert_reading(firmware_reading(1, 25.0)),
+                        "device_id": device_id,
+                        "sample_id": sample_id,
+                        "processed_at_utc": datetime.now(UTC).isoformat(),
+                    },
+                    "Test brew",
+                )
+            store.initialize()
+
+        summaries = self.client.get("/api/samples").json()
+        by_identity = {
+            (sample["device_id"], sample["sample_id"]): sample["tds"]
+            for sample in summaries
+        }
+        for (sample_id, _), fraction in zip(
+            REFERENCE_DILUTIONS, (0.0125, 0.00625, 0.0), strict=True
+        ):
+            with self.subTest(sample_id=sample_id):
+                expected = {"fraction": fraction, "source": "dilution"}
+                self.assertEqual(by_identity[REFERENCE_DEVICE_ID, sample_id], expected)
+                profile = self.client.get(
+                    "/api/samples/profile",
+                    params={"device_id": REFERENCE_DEVICE_ID, "sample_id": sample_id},
+                )
+                self.assertEqual(profile.json()["tds"], expected)
+        self.assertIsNone(by_identity["other-device", REFERENCE_SAMPLE_ID])
+
+        with connect_database(self.database_url) as connection:
+            connection.execute(
+                "UPDATE tds_references SET tds_fraction = %s WHERE device_id = %s AND sample_id = %s",
+                (0.015, REFERENCE_DEVICE_ID, REFERENCE_SAMPLE_ID),
+            )
+            ReadingStore(connection).initialize()
+
+        updated = self.client.get("/api/samples").json()
+        self.assertEqual(
+            {
+                sample["sample_id"]: sample["tds"]["fraction"]
+                for sample in updated
+                if sample["device_id"] == REFERENCE_DEVICE_ID
+            },
+            {
+                sample_id: 0.015 * coffee_fraction
+                for sample_id, coffee_fraction in REFERENCE_DILUTIONS
+            },
+        )
 
     def ingest(
         self,

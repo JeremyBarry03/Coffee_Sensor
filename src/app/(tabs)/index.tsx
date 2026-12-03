@@ -10,7 +10,7 @@ import { TemperatureDial } from '~/components/brew/temperature-dial';
 import { hasTemperatureTrend, TemperatureTrend } from '~/components/brew/temperature-trend';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { formatReadingTime, OPTICAL_MEASUREMENTS, SENSOR_MEASUREMENTS } from '~/features/brews/presentation';
+import { formatReadingTime, LIVE_BREW_MEASUREMENTS, OPTICAL_CHANNELS } from '~/features/brews/presentation';
 import { useBluetoothReadings } from '~/hooks/use-bluetooth-readings';
 import { useLiveReadings } from '~/hooks/use-live-readings';
 import { useTheme } from '~/hooks/use-theme';
@@ -23,7 +23,10 @@ export default function LiveScreen() {
   const usb = useLiveReadings(!usingBluetooth);
   const [brewToSave, setBrewToSave] = useState<BrewToSave | null>(null);
   const [saved, setSaved] = useState<SampleSummary | null>(null);
-  const latest = usingBluetooth ? bluetooth.capture?.reading ?? null : usb.latest;
+  const capture = bluetooth.capture;
+  const latest = usingBluetooth
+    ? capture && { ...capture.reading, device_id: `ble:${capture.deviceId}` }
+    : usb.latest;
   const fresh = usingBluetooth ? bluetooth.fresh : usb.fresh;
   const error = usingBluetooth ? null : usb.error;
   const receivedAt = usingBluetooth ? bluetooth.capture?.receivedAt : usb.latest?.processed_at_utc;
@@ -62,7 +65,7 @@ export default function LiveScreen() {
       <View style={styles.dial}>
         <TemperatureDial temperatureC={latest?.temperature_c ?? null} />
       </View>
-      <MeasurementTable profiles={[latest]} measurements={OPTICAL_MEASUREMENTS} />
+      <MeasurementTable profiles={[latest]} measurements={LIVE_BREW_MEASUREMENTS} />
       {hasTemperatureTrend(temperatures) ? (
         <View style={styles.trend}>
           <TemperatureTrend series={[{ label: 'Live reading', points: temperatures }]} />
@@ -92,7 +95,7 @@ export default function LiveScreen() {
       </View>
       {latest ? (
         <SensorDetails>
-          <MeasurementTable profiles={[latest]} measurements={SENSOR_MEASUREMENTS} />
+          <MeasurementTable profiles={[latest]} measurements={OPTICAL_CHANNELS} />
         </SensorDetails>
       ) : null}
       {brewToSave ? (

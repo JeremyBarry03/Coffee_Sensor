@@ -7,6 +7,11 @@ export interface SampleIdentity {
   sample_id: string;
 }
 
+export interface Tds {
+  fraction: number;
+  source: 'dilution' | 'simulated';
+}
+
 export interface SampleSummary extends SampleIdentity {
   reading_count: number;
   latest_reading_id: number;
@@ -14,6 +19,7 @@ export interface SampleSummary extends SampleIdentity {
   recorded_at_utc: string | null;
   latest_processed_at_utc?: string;
   is_simulated: boolean;
+  tds?: Tds | null;
 }
 
 export interface SampleReference extends SampleIdentity {
@@ -23,7 +29,7 @@ export interface SampleReference extends SampleIdentity {
 export interface PerfectCup {
   rated_count: number;
   required_ratings: number;
-  method: 'highest_rated' | 'learned_temperature' | null;
+  method: 'highest_rated' | 'learned_temperature' | 'learned_preference' | null;
   source: (SampleIdentity & { reading_id: number }) | null;
 }
 
@@ -51,11 +57,12 @@ export interface SampleProfile extends SampleIdentity {
     integration_ms: number;
   };
   temperatures?: TemperaturePoint[];
+  tds?: Tds | null;
 }
 
 export type BrewMeasurements = Pick<SampleProfile,
-  'is_simulated' | 'temperature_c' | 'electrical_signal_mv' | 'optical'
->;
+  'is_simulated' | 'temperature_c' | 'electrical_signal_mv' | 'optical' | 'tds'
+> & Partial<Pick<SampleIdentity, 'device_id'>>;
 
 export interface LiveReadings {
   latest: SampleProfile | null;
