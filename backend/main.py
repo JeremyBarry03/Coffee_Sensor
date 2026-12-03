@@ -109,10 +109,19 @@ def create_app() -> FastAPI:
     @application.get("/api/samples", response_model=list[SampleSummary])
     def list_samples(
         store: StoreDependency,
+        response: Response,
         limit: Annotated[int, Query(ge=1, le=MAX_PAGE_SIZE)] = DEFAULT_PAGE_SIZE,
         offset: Annotated[int, Query(ge=0)] = 0,
     ) -> list[SampleSummary]:
+        response.headers["Cache-Control"] = NO_STORE
         return store.list_samples(limit, offset)
+
+    @application.delete("/api/samples")
+    def delete_sample(
+        device_id: Identifier, sample_id: Identifier, store: StoreDependency
+    ) -> dict[str, bool]:
+        store.delete_sample(device_id, sample_id)
+        return {"deleted": True}
 
     @application.get("/api/perfect-cup", response_model=PerfectCup)
     def perfect_cup(store: StoreDependency, response: Response) -> PerfectCup:

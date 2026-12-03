@@ -448,6 +448,28 @@ class ReadingStore:
         """Verify the readings table is accessible without scanning history."""
         self._connection.execute("SELECT id FROM readings LIMIT 1").fetchone()
 
+    def delete_sample(self, device_id: str, sample_id: str) -> None:
+        """Remove the saved sample and its data, including on repeated requests."""
+        identity = (device_id, sample_id)
+        with self._connection.transaction():
+            self._lock_sample_save()
+            # Delete readings first so concurrent rating and notes writes finish or see no brew.
+            self._connection.execute(
+                "DELETE FROM readings WHERE device_id = %s AND sample_id = %s", identity
+            )
+            self._connection.execute(
+                "DELETE FROM sample_ratings WHERE device_id = %s AND sample_id = %s",
+                identity,
+            )
+            self._connection.execute(
+                "DELETE FROM sample_notes WHERE device_id = %s AND sample_id = %s",
+                identity,
+            )
+            self._connection.execute(
+                "DELETE FROM sample_metadata WHERE device_id = %s AND sample_id = %s",
+                identity,
+            )
+
     def set_rating(self, device_id: str, sample_id: str, rating: int) -> bool:
         """Set a score only for a brew with saved readings."""
         with self._connection.transaction():
@@ -457,6 +479,7 @@ class ReadingStore:
                 SELECT %s, %s, %s
                 WHERE EXISTS (
                     SELECT 1 FROM readings WHERE device_id = %s AND sample_id = %s
+                    FOR KEY SHARE
                 )
                 ON CONFLICT (device_id, sample_id)
                 DO UPDATE SET rating = excluded.rating
@@ -473,6 +496,7 @@ class ReadingStore:
             SELECT %s, %s, %s
             WHERE EXISTS (
                 SELECT 1 FROM readings WHERE device_id = %s AND sample_id = %s
+                FOR KEY SHARE
             )
             ON CONFLICT (device_id, sample_id)
             DO UPDATE SET notes = excluded.notes

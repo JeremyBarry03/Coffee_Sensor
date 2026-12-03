@@ -46,7 +46,7 @@ function RatingProgress({ ratedCount, requiredRatings }: RatingProgressProps) {
 }
 
 export default function PerfectCupScreen() {
-  const cup = useBrewRequest(getPerfectCup);
+  const cup = useBrewRequest(getPerfectCup, { keepPreviousData: false });
   const [hasGenerated, setHasGenerated] = useState(false);
   const source = cup.data?.source ?? null;
   const reference = hasGenerated ? source : null;

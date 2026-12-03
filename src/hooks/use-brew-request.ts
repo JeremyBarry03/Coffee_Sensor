@@ -13,7 +13,10 @@ interface BrewRequest<T> {
   loading: boolean;
 }
 
-export function useBrewRequest<T>(load: LoadBrew<T> | null) {
+export function useBrewRequest<T>(
+  load: LoadBrew<T> | null,
+  { keepPreviousData = true } = {},
+) {
   const [result, setResult] = useState<BrewRequest<T> | null>(null);
   const [revision, setRevision] = useState(0);
   const refresh = () => setRevision((value) => value + 1);
@@ -30,7 +33,7 @@ export function useBrewRequest<T>(load: LoadBrew<T> | null) {
       setResult((previous) => ({
         load,
         revision,
-        data: previous?.load === load ? previous.data : null,
+        data: keepPreviousData && previous?.load === load ? previous.data : null,
         error: null,
         loading: true,
       }));
@@ -54,7 +57,7 @@ export function useBrewRequest<T>(load: LoadBrew<T> | null) {
 
       void request(load);
       return () => controller.abort();
-    }, [load, revision]),
+    }, [keepPreviousData, load, revision]),
   );
 
   const current = result?.load === load ? result : null;

@@ -367,6 +367,69 @@ class BrewApiTests(TestCase):
             self.assertEqual(profile["rating"], 10)
             self.assertIsNone(profile["recorded_at_utc"])
 
+    def test_delete_brew_removes_saved_data_and_persists_after_reopening(self) -> None:
+        self.ingest((1, 62.0), (2, 61.5))
+        latest = self.client.get("/api/live").json()["latest"]
+        saved = self.client.post(
+            "/api/live/samples",
+            json={
+                "device_id": latest["device_id"],
+                "reading_id": latest["reading_id"],
+                "name": "Brew to delete",
+            },
+        )
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(saved.json()["reading_count"], 2)
+        brew = {
+            "device_id": saved.json()["device_id"],
+            "sample_id": saved.json()["sample_id"],
+        }
+        self.ingest(
+            (1, 26.0), device_id="sensor-2", sample_id=brew["sample_id"], live=False
+        )
+        for path, body in (
+            ("rating", {"rating": 9}),
+            ("notes", {"notes": "Tasting notes"}),
+        ):
+            response = self.client.put(f"/api/samples/{path}", params=brew, json=body)
+            self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.client.get("/api/perfect-cup").json()["rated_count"], 1)
+
+        for _ in range(2):
+            deleted = self.client.delete("/api/samples", params=brew)
+            self.assertEqual(deleted.status_code, 200, deleted.text)
+            self.assertEqual(deleted.json(), {"deleted": True})
+
+        with TestClient(create_app()) as reopened:
+            history = reopened.get("/api/samples").json()
+            self.assertEqual(
+                [(sample["device_id"], sample["sample_id"]) for sample in history],
+                [("sensor-2", brew["sample_id"])],
+            )
+            self.assertEqual(
+                reopened.get("/api/samples/profile", params=brew).status_code, 404
+            )
+            self.assertEqual(reopened.get("/api/perfect-cup").json()["rated_count"], 0)
+            self.assertEqual(
+                reopened.get("/api/live").json()["latest"]["reading_id"],
+                latest["reading_id"],
+            )
+
+        with connect_database(self.database_url) as connection:
+            for table in (
+                "readings",
+                "sample_metadata",
+                "sample_ratings",
+                "sample_notes",
+            ):
+                row = connection.execute(
+                    sql.SQL(
+                        "SELECT count(*) FROM {} WHERE device_id = %s AND sample_id = %s"
+                    ).format(sql.Identifier(table)),
+                    (brew["device_id"], brew["sample_id"]),
+                ).fetchone()
+                self.assertEqual(row, {"count": 0}, table)
+
     def test_notes_migrate_and_persist_by_brew(self) -> None:
         self.ingest((1, 25.0), (2, 25.5), device_id="sensor-1", live=False)
         self.ingest((1, 26.0), device_id="sensor-2", live=False)

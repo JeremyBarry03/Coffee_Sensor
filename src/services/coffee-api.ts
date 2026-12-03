@@ -129,6 +129,13 @@ export function getSamples(signal: AbortSignal): Promise<SampleSummary[]> {
   return requestJson(`/api/samples?limit=${SAMPLE_LIST_LIMIT}`, signal);
 }
 
+export async function deleteSample(
+  { device_id, sample_id }: SampleIdentity, signal: AbortSignal,
+): Promise<void> {
+  const query = new URLSearchParams({ device_id, sample_id });
+  await requestJson(`/api/samples?${query}`, signal, { method: 'DELETE' });
+}
+
 export function getPerfectCup(signal: AbortSignal): Promise<PerfectCup> {
   return requestJson('/api/perfect-cup', signal);
 }

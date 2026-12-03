@@ -30,7 +30,7 @@ function pinnedReference(sample: SampleSummary | null) {
 
 export default function CompareScreen() {
   const theme = useTheme();
-  const samples = useBrewRequest(getSamples);
+  const samples = useBrewRequest(getSamples, { keepPreviousData: false });
   const [selection, setSelection] = useState<Partial<Record<CompareSide, string>>>({});
   const [picker, setPicker] = useState<CompareSide | null>(null);
 

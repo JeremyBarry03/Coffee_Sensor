@@ -10,10 +10,11 @@ import { useTheme } from '~/hooks/use-theme';
 interface BrewSheetProps {
   title: string;
   onClose: () => void;
+  showCloseButton?: boolean;
   children: ReactNode;
 }
 
-export function BrewSheet({ title, onClose, children }: BrewSheetProps) {
+export function BrewSheet({ title, onClose, showCloseButton = true, children }: BrewSheetProps) {
   const theme = useTheme();
 
   return (
@@ -31,11 +32,12 @@ export function BrewSheet({ title, onClose, children }: BrewSheetProps) {
           accessibilityViewIsModal
           edges={['bottom', 'left', 'right']}
           style={[styles.sheet, { backgroundColor: theme.surface }]}>
-          <View style={styles.heading}>
-            <ThemedText type="section" accessibilityRole="header" style={styles.title}>
+          <View style={[styles.heading, !showCloseButton && styles.centerHeading]}>
+            <ThemedText type="section" accessibilityRole="header"
+              style={[styles.title, !showCloseButton && styles.centerTitle]}>
               {title}
             </ThemedText>
-            <BrewButton title="Close" onPress={onClose} tone="quiet" />
+            {showCloseButton ? <BrewButton title="Close" onPress={onClose} tone="quiet" /> : null}
           </View>
           {children}
         </SafeAreaView>
@@ -57,5 +59,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  centerHeading: { justifyContent: 'center' },
   title: { flexShrink: 1 },
+  centerTitle: { textAlign: 'center' },
 });

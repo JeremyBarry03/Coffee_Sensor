@@ -7,7 +7,7 @@ import { useTheme } from '~/hooks/use-theme';
 interface BrewButtonProps {
   title: string;
   onPress: () => void;
-  tone?: 'primary' | 'quiet';
+  tone?: 'primary' | 'quiet' | 'outline';
   disabled?: boolean;
   busy?: boolean;
 }
@@ -25,11 +25,12 @@ export function BrewButton({ title, onPress, tone = 'primary', disabled, busy }:
       style={({ pressed }) => [
         styles.button,
         primary && { backgroundColor: theme.text },
+        tone === 'outline' && { borderWidth: 1, borderColor: theme.accent },
         (disabled || busy) && styles.disabled,
         pressed && styles.pressed,
       ]}>
       <ThemedText
-        type={primary ? 'emphasis' : 'small'}
+        type={tone === 'quiet' ? 'small' : 'emphasis'}
         themeColor={primary ? 'background' : 'accent'}
         style={styles.label}>
         {title}
