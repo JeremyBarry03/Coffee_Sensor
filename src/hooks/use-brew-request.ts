@@ -11,15 +11,19 @@ interface BrewRequest<T> {
   data: T | null;
   error: string | null;
   loading: boolean;
+  refreshing: boolean;
 }
 
 export function useBrewRequest<T>(
   load: LoadBrew<T> | null,
-  { keepPreviousData = true } = {},
+  { keepPreviousData = true, keepPreviousDataOnLoadChange = false } = {},
 ) {
   const [result, setResult] = useState<BrewRequest<T> | null>(null);
-  const [revision, setRevision] = useState(0);
-  const refresh = () => setRevision((value) => value + 1);
+  const [{ revision, showRefreshIndicator }, setRefreshRequest] = useState({ revision: 0, showRefreshIndicator: false });
+  const refresh = (mode?: 'background') => setRefreshRequest((previous) => ({
+    revision: previous.revision + 1,
+    showRefreshIndicator: mode !== 'background',
+  }));
   const updateData = (update: (data: T) => T) => setResult((previous) =>
     previous?.load === load && previous.data !== null
       ? { ...previous, data: update(previous.data), error: null, loading: false }
@@ -33,9 +37,11 @@ export function useBrewRequest<T>(
       setResult((previous) => ({
         load,
         revision,
-        data: keepPreviousData && previous?.load === load ? previous.data : null,
+        data: keepPreviousData && (previous?.load === load || keepPreviousDataOnLoadChange)
+          ? previous?.data ?? null : null,
         error: null,
         loading: true,
+        refreshing: showRefreshIndicator && previous?.revision !== revision,
       }));
 
       async function request(fetchBrew: LoadBrew<T>) {
@@ -57,14 +63,16 @@ export function useBrewRequest<T>(
 
       void request(load);
       return () => controller.abort();
-    }, [keepPreviousData, load, revision]),
+    }, [keepPreviousData, keepPreviousDataOnLoadChange, load, revision, showRefreshIndicator]),
   );
 
   const current = result?.load === load ? result : null;
+  const loading = load !== null && (current?.revision !== revision || current.loading);
   return {
-    data: current?.data ?? null,
+    data: (keepPreviousData && keepPreviousDataOnLoadChange ? result?.data : current?.data) ?? null,
     error: current?.error ?? null,
-    loading: load !== null && (current?.revision !== revision || current.loading),
+    loading,
+    refreshing: loading && (current?.revision === revision ? current.refreshing : showRefreshIndicator),
     refresh,
     updateData,
   };

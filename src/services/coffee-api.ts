@@ -9,7 +9,7 @@ export interface SampleIdentity {
 
 export interface Tds {
   fraction: number;
-  source: 'dilution' | 'simulated';
+  source: 'dilution' | 'optical' | 'simulated';
 }
 
 export interface SampleSummary extends SampleIdentity {

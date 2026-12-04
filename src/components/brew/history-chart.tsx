@@ -1,12 +1,12 @@
-import { Link } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 
+import { BrewChartSelection, BrewMetricTabs } from '~/components/brew/chart-controls';
 import { BrewLoadStatus } from '~/components/brew/load-status';
 import { ThemedText } from '~/components/themed-text';
 import { MIN_TOUCH_HEIGHT, Spacing } from '~/constants/theme';
 import {
-  brewDetailHref, formatBrewDate, formatTemperatureValue, OPTICAL_MEASUREMENTS, sampleKey, TEMPERATURE_MEASUREMENT,
+  formatBrewDate, formatTemperatureValue, OPTICAL_MEASUREMENTS, sampleKey, TEMPERATURE_MEASUREMENT,
 } from '~/features/brews/presentation';
 import { useBrewRequest } from '~/hooks/use-brew-request';
 import { useTheme } from '~/hooks/use-theme';
@@ -22,7 +22,6 @@ const HISTORY_MEASUREMENTS = [
   ...OPTICAL_MEASUREMENTS,
   {
     ...TEMPERATURE_MEASUREMENT,
-    chartLabel: TEMPERATURE_MEASUREMENT.label,
     description: 'Temperature at the saved reading for each brew.',
     format: (value: number) => `${formatTemperatureValue(value)} ${TEMPERATURE_MEASUREMENT.unit}`,
   },
@@ -35,11 +34,12 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
   const { fontScale } = useWindowDimensions();
   const [selectedMetric, setSelectedMetric] = useState<HistoryMeasurement | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const recent = useMemo(() => samples.filter((sample) => !sample.is_simulated)
+    .slice(0, MAX_CHART_BREWS).reverse().map((sample) => ({ sample, key: sampleKey(sample) })), [samples]);
   const load = useMemo(() => {
-    const recent = samples.filter((sample) => !sample.is_simulated).slice(0, MAX_CHART_BREWS).reverse();
     if (recent.length === 0) return null;
 
-    return (signal: AbortSignal) => Promise.all(recent.map(async (sample) => {
+    return (signal: AbortSignal) => Promise.all(recent.map(async ({ sample, key }) => {
       const profile = await getSampleProfile({
         device_id: sample.device_id,
         sample_id: sample.sample_id,
@@ -48,17 +48,20 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
 
       return {
         profile,
-        key: sampleKey(sample),
+        key,
         date: formatBrewDate(profile.recorded_at_utc ?? profile.processed_at_utc),
       };
     }));
-  }, [samples]);
+  }, [recent]);
 
-  const { data, loading, error, refresh } = useBrewRequest(load);
+  const { data, loading, error, refresh } = useBrewRequest(load, { keepPreviousDataOnLoadChange: true });
+  const visibleBrews = data?.filter((brew) => recent.some(({ sample, key }) =>
+    key === brew.key && sample.latest_reading_id === brew.profile.reading_id,
+  )) ?? [];
   const metric = selectedMetric ?? HISTORY_MEASUREMENTS.find((option) =>
-    data?.some(({ profile }) => option.value(profile) !== null),
+    visibleBrews.some(({ profile }) => option.value(profile) !== null),
   ) ?? HISTORY_MEASUREMENTS[0];
-  const points = (data ?? []).flatMap((brew) => {
+  const points = visibleBrews.flatMap((brew) => {
     const value = metric.value(brew.profile);
     return value === null ? [] : [{ ...brew, value }];
   });
@@ -85,28 +88,9 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
           Save a brew from your sensor to see it here.
         </ThemedText>
       ) : null}
-      {data ? (
+      {load && data ? (
         <>
-          <View style={styles.tabs} accessibilityRole="tablist">
-            {HISTORY_MEASUREMENTS.map((option) => {
-              const active = option.key === metric.key;
-              return (
-                <Pressable
-                  key={option.key}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: active }}
-                  onPress={() => setSelectedMetric(option)}
-                  style={({ pressed }) => [styles.tab, {
-                    backgroundColor: active ? theme.text : theme.background,
-                    borderColor: active ? theme.text : theme.divider,
-                  }, pressed && styles.pressed]}>
-                  <ThemedText type="small" themeColor={active ? 'background' : 'text'} style={styles.tabLabel}>
-                    {option.chartLabel}
-                  </ThemedText>
-                </Pressable>
-              );
-            })}
-          </View>
+          <BrewMetricTabs options={HISTORY_MEASUREMENTS} selected={metric.key} onSelect={setSelectedMetric} />
           {metric.key === 'temperature' ? (
             <ThemedText type="small" themeColor="textSecondary">{metric.description}</ThemedText>
           ) : null}
@@ -154,19 +138,7 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
             </View>
           </View>
           <ThemedText type="small" themeColor="textSecondary">Oldest to newest</ThemedText>
-          <View style={[styles.selection, { borderColor: theme.divider }]}>
-            <View style={styles.selectionText}>
-              <ThemedText type="emphasis">{selected.profile.display_name}</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                {[selected.date, metric.format(selected.value)].filter(Boolean).join(' · ')}
-              </ThemedText>
-            </View>
-            <Link href={brewDetailHref(selected.profile, selected.profile.reading_id)} asChild>
-              <Pressable accessibilityRole="link" accessibilityLabel={`View ${selected.profile.display_name}`} style={styles.openLink}>
-                <ThemedText type="emphasis" themeColor="accent">View brew</ThemedText>
-              </Pressable>
-            </Link>
-          </View>
+          <BrewChartSelection profile={selected.profile} caption={[selected.date, metric.format(selected.value)].filter(Boolean).join(' · ')} />
         </>
       ) : null}
     </View>
@@ -175,12 +147,6 @@ export function BrewHistoryChart({ samples }: { samples: readonly SampleSummary[
 
 const styles = StyleSheet.create({
   card: { gap: Spacing.sm, padding: Spacing.md, borderWidth: StyleSheet.hairlineWidth, borderRadius: 16 },
-  tabs: { flexDirection: 'row', gap: Spacing.sm },
-  tab: {
-    flex: 1, minWidth: 0, minHeight: MIN_TOUCH_HEIGHT, justifyContent: 'center', padding: Spacing.xs,
-    borderWidth: StyleSheet.hairlineWidth, borderRadius: 8,
-  },
-  tabLabel: { textAlign: 'center' },
   pressed: { opacity: 0.72 },
   plotRow: { flexDirection: 'row', gap: Spacing.sm },
   axisLabels: { justifyContent: 'space-between', alignItems: 'flex-end' },
@@ -189,10 +155,4 @@ const styles = StyleSheet.create({
   points: { flexGrow: 1 },
   point: { flex: 1, minWidth: MIN_TOUCH_HEIGHT, alignItems: 'center' },
   dot: { position: 'absolute', width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_SIZE / 2, borderWidth: 2 },
-  selection: {
-    flexDirection: 'row', alignItems: 'center', gap: Spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.xs,
-  },
-  selectionText: { flex: 1 },
-  openLink: { minHeight: MIN_TOUCH_HEIGHT, flexShrink: 1, justifyContent: 'center', paddingVertical: Spacing.xs },
 });

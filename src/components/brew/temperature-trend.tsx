@@ -5,7 +5,7 @@ import Svg, { Circle, G, Line, Polyline } from 'react-native-svg';
 import { ChartLegend } from './chart-legend';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { formatTemperatureValue } from '~/features/brews/presentation';
+import { formatTemperatureValue, TEMPERATURE_MEASUREMENT, toFahrenheit } from '~/features/brews/presentation';
 import { useTheme } from '~/hooks/use-theme';
 import type { TemperaturePoint } from '~/services/coffee-api';
 
@@ -22,7 +22,7 @@ interface TrendSeries {
 
 interface ChartPoint {
   elapsedMs: number;
-  temperatureC: number;
+  temperatureF: number;
 }
 
 export function hasTemperatureTrend(points: readonly TemperaturePoint[] | undefined): boolean {
@@ -37,7 +37,7 @@ function splitAtMissingReadings(points: readonly TemperaturePoint[]): ChartPoint
       if (segment.length) segments.push(segment);
       segment = [];
     } else {
-      segment.push({ elapsedMs: point.elapsed_ms, temperatureC: point.temperature_c });
+      segment.push({ elapsedMs: point.elapsed_ms, temperatureF: toFahrenheit(point.temperature_c) });
     }
   }
   if (segment.length) segments.push(segment);
@@ -54,18 +54,18 @@ export function TemperatureTrend({ series }: { series: readonly TrendSeries[] })
   const [width, setWidth] = useState(0);
   const theme = useTheme();
   const traces = series.map(({ points }) => splitAtMissingReadings(points));
-  const temperatures = traces.flat(2).map(({ temperatureC }) => temperatureC);
+  const temperatures = traces.flat(2).map(({ temperatureF }) => temperatureF);
   if (temperatures.length < 2) return null;
   const low = Math.min(...temperatures);
   const high = Math.max(...temperatures);
-  const minimumC = Math.floor(low - 0.5);
-  const maximumC = Math.ceil(high + 0.5);
+  const minimumF = Math.floor(low - 0.5);
+  const maximumF = Math.ceil(high + 0.5);
   const durationMs = Math.max(...series.map(({ points }) => points.at(-1)?.elapsed_ms ?? 0));
   const axisBottom = PLOT_HEIGHT - AXIS_INSET;
   const x = (elapsedMs: number) =>
     AXIS_INSET + ((width - 2 * AXIS_INSET) * elapsedMs) / Math.max(1, durationMs);
-  const y = (temperatureC: number) =>
-    axisBottom - ((PLOT_HEIGHT - 2 * AXIS_INSET) * (temperatureC - minimumC)) / (maximumC - minimumC);
+  const y = (temperatureF: number) =>
+    axisBottom - ((PLOT_HEIGHT - 2 * AXIS_INSET) * (temperatureF - minimumF)) / (maximumF - minimumF);
   const swatches = series.length > 1 ? [theme.text, theme.accent] : [theme.accent];
 
   return (
@@ -73,11 +73,11 @@ export function TemperatureTrend({ series }: { series: readonly TrendSeries[] })
       accessible
       accessibilityRole="image"
       accessibilityLabel={`Temperature trend for ${series.map(({ label }) => label).join(' and ')}. `
-        + `${formatTemperatureValue(low)} to ${formatTemperatureValue(high)} degrees Celsius over ${formatElapsed(durationMs)}.`}>
+        + `${formatTemperatureValue(low)} to ${formatTemperatureValue(high)} degrees Fahrenheit over ${formatElapsed(durationMs)}.`}>
       <View style={styles.chart}>
         <View style={styles.yLabels}>
-          <ThemedText type="small">{formatTemperatureValue(maximumC)} °C</ThemedText>
-          <ThemedText type="small">{formatTemperatureValue(minimumC)} °C</ThemedText>
+          <ThemedText type="small">{formatTemperatureValue(maximumF)} {TEMPERATURE_MEASUREMENT.unit}</ThemedText>
+          <ThemedText type="small">{formatTemperatureValue(minimumF)} {TEMPERATURE_MEASUREMENT.unit}</ThemedText>
         </View>
         <View style={styles.plot} onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}>
           {width > 2 * AXIS_INSET ? (
@@ -93,7 +93,7 @@ export function TemperatureTrend({ series }: { series: readonly TrendSeries[] })
                     <G key={`${traceIndex}-${index}`}>
                       {segment.length > 1 ? (
                         <Polyline
-                          points={segment.map((point) => `${x(point.elapsedMs)},${y(point.temperatureC)}`).join(' ')}
+                          points={segment.map((point) => `${x(point.elapsedMs)},${y(point.temperatureF)}`).join(' ')}
                           fill="none"
                           stroke={color}
                           strokeWidth={LINE_WIDTH}
@@ -103,7 +103,7 @@ export function TemperatureTrend({ series }: { series: readonly TrendSeries[] })
                         />
                       ) : null}
                       {segment.length === 1 || end === last
-                        ? <Circle cx={x(end.elapsedMs)} cy={y(end.temperatureC)} r={3.3} fill={color} />
+                        ? <Circle cx={x(end.elapsedMs)} cy={y(end.temperatureF)} r={3.3} fill={color} />
                         : null}
                     </G>
                   );

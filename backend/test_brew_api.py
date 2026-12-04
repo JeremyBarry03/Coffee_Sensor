@@ -16,8 +16,18 @@ from psycopg import connect, sql
 
 from backend.database import connect_database
 from backend.main import create_app
-from backend.store_readings import MAX_SAMPLE_NOTES_LENGTH, ReadingStore, main
-from backend.tds import REFERENCE_DEVICE_ID, REFERENCE_DILUTIONS, REFERENCE_SAMPLE_ID
+from backend.store_readings import (
+    MAX_SAMPLE_NOTES_LENGTH,
+    ReadingStore,
+    SampleSummary,
+    main,
+)
+from backend.tds import (
+    REFERENCE_DEVICE_ID,
+    REFERENCE_DILUTIONS,
+    REFERENCE_SAMPLE_ID,
+    WATER_SAMPLE_ID,
+)
 from firmware.convert_readings import ReadingRecord, convert_reading
 
 
@@ -304,6 +314,72 @@ class BrewApiTests(TestCase):
                 sample_id: 0.015 * coffee_fraction
                 for sample_id, coffee_fraction in REFERENCE_DILUTIONS
             },
+        )
+
+    def test_estimates_tds_for_saved_brews_with_matching_optics(self) -> None:
+        with connect_database(self.database_url) as connection:
+            store = ReadingStore(connection)
+
+            def save(
+                sample_id: str,
+                counts: int | None,
+                *,
+                gain: int = 25,
+                device_id: str = REFERENCE_DEVICE_ID,
+            ) -> SampleSummary:
+                return store.save_bluetooth_sample(
+                    {
+                        **convert_reading(
+                            {
+                                **firmware_reading(1, 25.0),
+                                "broadband_counts": counts,
+                                "gain": gain,
+                            }
+                        ),
+                        "device_id": device_id,
+                        "sample_id": sample_id,
+                        "processed_at_utc": datetime.now(UTC).isoformat(),
+                    },
+                    sample_id,
+                )
+
+            self.assertIsNone(save("existing", 199).tds)
+            save(REFERENCE_SAMPLE_ID, 125)
+            save(WATER_SAMPLE_ID, 236)
+            store.initialize()
+            dark = save("dark", 17)
+            self.assertIsNotNone(dark.tds)
+            assert dark.tds is not None
+            self.assertEqual((dark.tds.fraction, dark.tds.source), (0.0125, "optical"))
+            save("brighter-than-water", 240)
+            save("different-gain", 199, gain=1)
+            save("different-device", 199, device_id="other-device")
+            save("missing", None)
+            save("saturated", 65535)
+
+        samples = {
+            sample["sample_id"]: sample
+            for sample in self.client.get("/api/samples").json()
+        }
+        estimate = samples["existing"]["tds"]
+        self.assertEqual(estimate["source"], "optical")
+        self.assertAlmostEqual(estimate["fraction"], 0.0125 / 3)
+        self.assertEqual(
+            samples["brighter-than-water"]["tds"], {"fraction": 0, "source": "optical"}
+        )
+        for sample_id in ("different-gain", "different-device", "missing", "saturated"):
+            self.assertIsNone(samples[sample_id]["tds"], sample_id)
+
+        params = {"device_id": REFERENCE_DEVICE_ID, "sample_id": "existing"}
+        self.assertEqual(
+            self.client.get("/api/samples/profile", params=params).json()["tds"],
+            estimate,
+        )
+        self.client.delete(
+            "/api/samples", params={**params, "sample_id": WATER_SAMPLE_ID}
+        ).raise_for_status()
+        self.assertIsNone(
+            self.client.get("/api/samples/profile", params=params).json()["tds"]
         )
 
     def ingest(

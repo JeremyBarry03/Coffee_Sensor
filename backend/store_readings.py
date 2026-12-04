@@ -17,6 +17,9 @@ from backend.tds import (
     REFERENCE_DILUTIONS,
     REFERENCE_SAMPLE_ID,
     REFERENCE_TDS_FRACTION,
+    SATURATED_BROADBAND_COUNTS,
+    WATER_SAMPLE_ID,
+    OpticalTdsCalibration,
     Tds,
     estimate_tds,
 )
@@ -197,12 +200,23 @@ def _reading_record(row: ReadingRow) -> ReadingRecord:
     }
 
 
-def _sample_tds(row: ReadingRow) -> Tds | None:
-    return estimate_tds(
+def _sample_tds(
+    row: ReadingRow, calibration: OpticalTdsCalibration | None
+) -> Tds | None:
+    assigned = estimate_tds(
         is_simulated=bool(row["is_simulated"]),
         broadband_counts=row["broadband_counts"],
         reference_tds_fraction=row["reference_tds_fraction"],
         coffee_fraction=row["coffee_fraction"],
+    )
+    if (
+        assigned is not None
+        or calibration is None
+        or row["device_id"] != REFERENCE_DEVICE_ID
+    ):
+        return assigned
+    return calibration.estimate(
+        row["broadband_counts"], row["gain"], row["integration_ms"]
     )
 
 
@@ -303,6 +317,37 @@ class ReadingStore:
         with self._connection.transaction():
             self._insert_reading(reading)
 
+    def _optical_tds_calibration(self) -> OpticalTdsCalibration | None:
+        """Use the stored water and coffee snapshots with matching optical settings."""
+        row = self._connection.execute(
+            """
+            SELECT t.tds_fraction, coffee.broadband_counts AS coffee_counts,
+                water.broadband_counts AS water_counts, coffee.gain, coffee.integration_ms
+            FROM tds_references t
+            JOIN tds_dilutions d ON d.device_id = t.device_id AND d.reference_sample_id = t.sample_id
+                AND d.sample_id = %s AND d.coffee_fraction = 0
+            CROSS JOIN LATERAL (
+                SELECT broadband_counts, gain, integration_ms FROM readings
+                WHERE device_id = t.device_id AND sample_id = t.sample_id ORDER BY id DESC LIMIT 1
+            ) coffee
+            CROSS JOIN LATERAL (
+                SELECT broadband_counts, gain, integration_ms FROM readings
+                WHERE device_id = d.device_id AND sample_id = d.sample_id ORDER BY id DESC LIMIT 1
+            ) water
+            WHERE t.device_id = %s AND t.sample_id = %s
+                AND coffee.gain = water.gain AND coffee.integration_ms = water.integration_ms
+                AND coffee.broadband_counts >= 0 AND coffee.broadband_counts < water.broadband_counts
+                AND water.broadband_counts < %s
+            """,
+            (
+                WATER_SAMPLE_ID,
+                REFERENCE_DEVICE_ID,
+                REFERENCE_SAMPLE_ID,
+                SATURATED_BROADBAND_COUNTS,
+            ),
+        ).fetchone()
+        return OpticalTdsCalibration(**row) if row is not None else None
+
     def insert_live(self, reading: ReadingRecord) -> None:
         """Keep the latest sensor input available to poll and save."""
         with self._connection.transaction():
@@ -358,23 +403,11 @@ class ReadingStore:
                 int(is_simulated),
             ),
         )
-        for reading in readings[:-1]:
+        for reading in readings:
             self._insert_reading(reading)
-        latest_reading_id = self._insert_reading(latest)
-        return SampleSummary(
-            device_id=latest["device_id"],
-            sample_id=latest["sample_id"],
-            reading_count=len(readings),
-            latest_reading_id=latest_reading_id,
-            display_name=name,
-            recorded_at_utc=latest["processed_at_utc"],
-            is_simulated=is_simulated,
-            latest_processed_at_utc=latest["processed_at_utc"],
-            tds=estimate_tds(
-                is_simulated=is_simulated,
-                broadband_counts=latest["light"]["broadband_counts"],
-            ),
-        )
+        return self.list_samples(
+            1, 0, sample=(latest["device_id"], latest["sample_id"])
+        )[0]
 
     def save_live_sample(
         self, device_id: str, reading_id: int, name: str
@@ -521,7 +554,7 @@ class ReadingStore:
             SELECT r.device_id, r.sample_id, g.reading_count, g.latest_id,
                 r.processed_at_utc, COALESCE(m.display_name, r.sample_id) AS display_name,
                 m.recorded_at_utc, COALESCE(m.is_simulated, 0) AS is_simulated, s.rating,
-                r.broadband_counts, {TDS_COLUMNS}
+                r.broadband_counts, r.gain, r.integration_ms, {TDS_COLUMNS}
             FROM sample_groups g JOIN readings r ON r.id = g.latest_id
             LEFT JOIN sample_metadata m ON r.device_id = m.device_id AND r.sample_id = m.sample_id
             LEFT JOIN sample_ratings s ON r.device_id = s.device_id AND r.sample_id = s.sample_id
@@ -530,6 +563,11 @@ class ReadingStore:
             """,
             (*(sample or ()), limit, offset),
         ).fetchall()
+        calibration = (
+            self._optical_tds_calibration()
+            if any(row["device_id"] == REFERENCE_DEVICE_ID for row in rows)
+            else None
+        )
         return [
             SampleSummary(
                 device_id=row["device_id"],
@@ -541,7 +579,7 @@ class ReadingStore:
                 is_simulated=bool(row["is_simulated"]),
                 latest_processed_at_utc=row["processed_at_utc"],
                 rating=row["rating"],
-                tds=_sample_tds(row),
+                tds=_sample_tds(row, calibration),
             )
             for row in rows
         ]
@@ -596,6 +634,11 @@ class ReadingStore:
         ).fetchone()
         if row is None:
             return None
+        calibration = (
+            self._optical_tds_calibration()
+            if device_id == REFERENCE_DEVICE_ID
+            else None
+        )
         return StoredReading(
             reading_id=row["id"],
             record=_reading_record(row),
@@ -604,7 +647,7 @@ class ReadingStore:
             is_simulated=bool(row["is_simulated"]),
             rating=row["rating"],
             notes=row["notes"],
-            tds=_sample_tds(row),
+            tds=_sample_tds(row, calibration),
         )
 
 

@@ -7,6 +7,7 @@ import {
   OPTICAL_CHANNELS,
   OPTICAL_MEASUREMENTS,
   sampleListCaption,
+  TEMPERATURE_MEASUREMENT,
 } from '../src/features/brews/presentation.ts';
 
 const referenceReading = {
@@ -21,6 +22,18 @@ const tdsPercent = new Intl.NumberFormat(undefined, {
   style: 'percent',
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
+});
+
+test('displays saved Celsius temperatures in Fahrenheit, including zero and missing readings', () => {
+  const decimal = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  for (const [temperatureC, expectedF] of [[30.5, 86.9], [0, 32], [-40, -40]]) {
+    const brew = { ...referenceReading, temperature_c: temperatureC };
+    assert.equal(TEMPERATURE_MEASUREMENT.value(brew), expectedF);
+    assert.equal(formatMeasurement(brew, TEMPERATURE_MEASUREMENT), `${decimal.format(expectedF)} °F`);
+  }
+  const missing = { ...referenceReading, temperature_c: null };
+  assert.equal(TEMPERATURE_MEASUREMENT.value(missing), null);
+  assert.equal(formatMeasurement(missing, TEMPERATURE_MEASUREMENT), 'Unavailable');
 });
 
 test('formats zero optical counts and missing counts differently', () => {
@@ -84,15 +97,15 @@ test('does not present live sensor values as TDS and retains demo metrics', () =
   assert.equal(formatMeasurement(demo, tds), tdsPercent.format(0.013));
 });
 
-test('shows the API dilution TDS in details and History, including zero', () => {
+test('shows dilution and optical TDS in details and History, including zero', () => {
   const [tds] = OPTICAL_MEASUREMENTS;
 
   assert.equal(tds.label, 'TDS');
-  for (const fraction of [0.0125, 0.00625, 0]) {
+  for (const [fraction, source] of [[0.0125, 'dilution'], [0.00625, 'dilution'], [0, 'dilution'], [0.0042, 'optical']]) {
     const profile = {
       ...referenceReading,
       recorded_at_utc: null,
-      tds: { fraction, source: 'dilution' },
+      tds: { fraction, source },
     };
     const value = tdsPercent.format(fraction);
 

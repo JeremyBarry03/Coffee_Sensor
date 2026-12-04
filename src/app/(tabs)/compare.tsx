@@ -6,10 +6,10 @@ import { BrewListRow } from '~/components/brew/list-row';
 import { BrewLoadStatus } from '~/components/brew/load-status';
 import { MeasurementTable } from '~/components/brew/measurement-table';
 import { OpticalComparisonChart } from '~/components/brew/optical-comparison-chart';
+import { RatingComparisonChart } from '~/components/brew/rating-comparison-chart';
 import { BrewScreen } from '~/components/brew/screen';
 import { SensorDetails } from '~/components/brew/sensor-details';
 import { BrewSheet } from '~/components/brew/sheet';
-import { hasTemperatureTrend, TemperatureTrend } from '~/components/brew/temperature-trend';
 import { ThemedText } from '~/components/themed-text';
 import { MIN_TOUCH_HEIGHT, Spacing } from '~/constants/theme';
 import { sampleKey, SENSOR_MEASUREMENTS } from '~/features/brews/presentation';
@@ -48,9 +48,6 @@ export default function CompareScreen() {
 
   const firstProfile = firstBrew.data;
   const secondProfile = secondBrew.data;
-  const firstTemperatures = firstProfile?.temperatures ?? [];
-  const secondTemperatures = secondProfile?.temperatures ?? [];
-  const canPlot = hasTemperatureTrend(firstTemperatures) && hasTemperatureTrend(secondTemperatures);
   const profileError = firstBrew.error ?? secondBrew.error;
   const settingsDiffer = firstProfile && secondProfile && (
     firstProfile.optical.gain !== secondProfile.optical.gain
@@ -115,19 +112,7 @@ export default function CompareScreen() {
                 <ThemedText type="section" accessibilityRole="header">Optical counts</ThemedText>
                 <OpticalComparisonChart brews={[firstProfile, secondProfile]} />
               </SensorDetails>
-              <View style={styles.chartSection}>
-                <ThemedText type="section" accessibilityRole="header">Temperature over time</ThemedText>
-                {canPlot ? (
-                  <TemperatureTrend series={[
-                    { label: first.display_name, points: firstTemperatures },
-                    { label: second.display_name, points: secondTemperatures },
-                  ]} />
-                ) : (
-                  <ThemedText type="small" themeColor="textSecondary">
-                    Trends appear when both brews have multiple temperature readings.
-                  </ThemedText>
-                )}
-              </View>
+              <RatingComparisonChart first={firstProfile} second={secondProfile} />
             </View>
           ) : null}
         </View>
@@ -176,5 +161,4 @@ const styles = StyleSheet.create({
   },
   selectorLabel: { flex: 1 },
   charts: { marginTop: Spacing.xl, gap: Spacing.xl },
-  chartSection: { gap: Spacing.md },
 });

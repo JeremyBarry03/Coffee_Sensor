@@ -18,6 +18,8 @@ import { useBrewRequest } from '~/hooks/use-brew-request';
 import { useTheme } from '~/hooks/use-theme';
 import { deleteSample, getSamples, type SampleSummary } from '~/services/coffee-api';
 
+const KEEP_VISIBLE_BREW = { minIndexForVisible: 1 };
+
 function HistoryBrewRow({ sample, onDelete }: { sample: SampleSummary; onDelete: () => void }) {
   const theme = useTheme();
   const [deleteRevealed, setDeleteRevealed] = useState(false);
@@ -66,7 +68,7 @@ function HistoryBrewRow({ sample, onDelete }: { sample: SampleSummary; onDelete:
 
 export default function HistoryScreen() {
   const theme = useTheme();
-  const { data, loading, error, refresh, updateData } = useBrewRequest(getSamples);
+  const { data, loading, error, refresh, refreshing, updateData } = useBrewRequest(getSamples);
   const [showMetricsInfo, setShowMetricsInfo] = useState(false);
   const [pending, setPending] = useState<SampleSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -96,7 +98,7 @@ export default function HistoryScreen() {
       if (controller.signal.aborted) return;
       const key = sampleKey(pending);
       updateData((samples) => samples.filter((sample) => sampleKey(sample) !== key));
-      refresh();
+      refresh('background');
       setPending(null);
     } catch {
       if (!controller.signal.aborted) setDeleteFailed(true);
@@ -113,7 +115,8 @@ export default function HistoryScreen() {
         keyExtractor={sampleKey}
         contentContainerStyle={brewScreenStyles.content}
         onRefresh={refresh}
-        refreshing={data !== null && loading}
+        refreshing={refreshing}
+        maintainVisibleContentPosition={KEEP_VISIBLE_BREW}
         ListHeaderComponent={
           <View style={styles.heading}>
             <View style={styles.titleRow}>

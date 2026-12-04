@@ -27,19 +27,20 @@ const BREW_DATE = new Intl.DateTimeFormat(undefined, {
 const BREW_TIME = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 
 export const TEMPERATURE_MEASUREMENT = {
-  key: 'temperature', label: 'Temperature', value: (brew: BrewMeasurements) => brew.temperature_c, unit: '°C',
+  key: 'temperature', label: 'Temperature', unit: '°F',
+  value: (brew: BrewMeasurements) => brew.temperature_c === null ? null : toFahrenheit(brew.temperature_c),
 } as const;
 
 export const OPTICAL_MEASUREMENTS = [
   {
-    key: 'tds', label: 'TDS', chartLabel: 'TDS',
-    description: 'Dissolved solids by weight. Approximate values use the reference brew and its known dilution.',
+    key: 'tds', label: 'TDS',
+    description: 'Dissolved solids by weight, estimated from the reference brew calibration.',
     value: (brew: BrewMeasurements) => brew.tds?.fraction ?? null,
     format: (value: number) => TDS_PERCENT.format(value),
     chartMaximum: 0.02,
   },
   {
-    key: 'light', label: 'Light through brew', chartLabel: 'Light through brew',
+    key: 'light', label: 'Light through brew',
     description: 'How much light passes through the brew compared with plain water.',
     value: lightFraction, format: (value: number) => LIGHT_PERCENT.format(value),
     chartMaximum: 1,
@@ -86,8 +87,12 @@ function lightFraction(brew: BrewMeasurements): number | null {
   return broadband_counts / WATER_LIGHT_REFERENCE.broadbandCounts;
 }
 
-export function formatTemperatureValue(temperatureC: number): string {
-  return TEMPERATURE_DECIMAL.format(temperatureC);
+export function toFahrenheit(temperatureC: number): number {
+  return temperatureC * 9 / 5 + 32;
+}
+
+export function formatTemperatureValue(temperatureF: number): string {
+  return TEMPERATURE_DECIMAL.format(temperatureF);
 }
 
 export function formatMeasurement(brew: BrewMeasurements | null, measurement: Measurement): string {
@@ -129,6 +134,6 @@ export function sampleListCaption(sample: SampleSummary): string {
   return [
     sample.is_simulated ? 'Simulated' : null,
     date && (sample.recorded_at_utc ? date : `Saved ${date}`),
-    sample.tds?.source === 'dilution' ? `TDS ${TDS_PERCENT.format(sample.tds.fraction)}` : null,
+    sample.tds && sample.tds.source !== 'simulated' ? `TDS ${TDS_PERCENT.format(sample.tds.fraction)}` : null,
   ].filter(Boolean).join(' · ');
 }

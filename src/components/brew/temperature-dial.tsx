@@ -3,7 +3,7 @@ import Svg, { Line } from 'react-native-svg';
 
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { formatTemperatureValue } from '~/features/brews/presentation';
+import { formatTemperatureValue, TEMPERATURE_MEASUREMENT, toFahrenheit } from '~/features/brews/presentation';
 import { useTheme } from '~/hooks/use-theme';
 
 const DIAL_SIZE = 256;
@@ -31,8 +31,8 @@ interface TemperatureDialProps {
 
 export function TemperatureDial({ temperatureC, label = 'Temperature' }: TemperatureDialProps) {
   const theme = useTheme();
-  const value = temperatureC === null ? '—' : formatTemperatureValue(temperatureC);
-  const spoken = temperatureC === null ? 'Unavailable' : `${value} degrees Celsius`;
+  const value = temperatureC === null ? '—' : formatTemperatureValue(toFahrenheit(temperatureC));
+  const spoken = temperatureC === null ? 'Unavailable' : `${value} degrees Fahrenheit`;
 
   return (
     <View style={styles.frame}>
@@ -52,7 +52,7 @@ export function TemperatureDial({ temperatureC, label = 'Temperature' }: Tempera
             numberOfLines={1}
             style={styles.value}>
             {value}
-            {temperatureC !== null ? <ThemedText type="section" style={styles.unit}> °C</ThemedText> : null}
+            {temperatureC !== null ? <ThemedText type="section" style={styles.unit}> {TEMPERATURE_MEASUREMENT.unit}</ThemedText> : null}
           </ThemedText>
           <ThemedText style={styles.value}>{label}</ThemedText>
         </View>

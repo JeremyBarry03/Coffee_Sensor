@@ -178,13 +178,14 @@ URL-encode both IDs when building requests. The sample list is ordered by
 latest insertion with a default page size of 50 and a maximum of 200.
 
 Saved brew summaries and profiles return `tds` as `null` or an object
-with a mass `fraction` and a `source` of `dilution` or `simulated`.
+with a mass `fraction` and a `source` of `dilution`, `optical`, or `simulated`.
 For example, a fraction of `0.0125` displays as `1.25%`. On startup,
 the API backfills the original calibration samples when they exist,
 preserving any TDS reference already stored in Postgres. Dilution estimates
-use the stored TDS assumption and known coffee fraction. Live sensor
-readings have no TDS estimate. Deploy the API before distributing an app
-version that reads this field.
+use the stored TDS assumption and known coffee fraction. Other saved brews
+with matching sensor settings use a linear estimate between the water and
+reference coffee readings, capped at those endpoints. Live sensor readings
+have no TDS estimate.
 
 The profile defaults to the latest inserted reading. An optional positive
 `reading_id` selects a specific snapshot. An unknown sample or a reading ID
