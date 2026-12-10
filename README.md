@@ -1,15 +1,25 @@
 # Coffee Sensor
 
-The repository root is the Expo project for iOS. Screens and
+Brew is an iPhone app for viewing coffee sensor readings, saving brews,
+recording taste ratings and notes, comparing samples, and selecting a reference
+cup from your rated history. The current hardware is a USB-powered XIAO
+ESP32-C3 with temperature, ambient-light, and electrical-conductivity sensors.
+
+The repository root is the Expo SDK 58 project for iOS. Screens and
 navigation live in `src/app/`, shared UI in `src/components/`, and the API and
 ingestion tools in `backend/`. The ESP32 sketch and reading converter live in
 `firmware/`.
 
 ## Run Brew
 
-From the repository root, use a Node.js LTS release supported by Expo SDK 58.
+For the hardware workflow, use the Xcode build instructions under
+**Connect a sensor over Bluetooth** below. Install Node.js, npm, Python 3.11
+or newer, uv, Xcode, and Postgres for local development.
 
-```powershell
+For a UI preview with demos or the backend USB feed, use Expo Go. From the
+repository root, use a Node.js LTS release supported by Expo SDK 58.
+
+```sh
 npm ci
 npx expo start
 ```
@@ -19,7 +29,7 @@ code with Expo Go for SDK 58. Keep the phone and computer on the
 same Wi-Fi. On iPhone, sign in to Expo Go and run `npx expo login` on the
 computer with the same account. [Expo setup guide](https://docs.expo.dev/get-started/start-developing/)
 
-Set `EXPO_PUBLIC_API_URL` in `.env.local` to the PC's LAN address with port 8000
+Set `EXPO_PUBLIC_API_URL` in `.env.local` to the computer's LAN address with port 8000
 or a reachable HTTPS API URL. Reload Expo Go after changing it. Expo includes
 this public configuration value in the app bundle.
 
@@ -31,8 +41,8 @@ URL in your server environment. The Expo app only needs `EXPO_PUBLIC_API_URL`.
 From the repository root, start FastAPI in a second terminal. Replace
 `YOUR_ROLE` and supply credentials through your normal Postgres setup.
 
-```powershell
-$env:DATABASE_URL = 'postgresql://YOUR_ROLE@127.0.0.1:5432/coffee_sensor'
+```sh
+export DATABASE_URL='postgresql://YOUR_ROLE@127.0.0.1:5432/coffee_sensor'
 uv sync --locked
 uv run backend.main.py
 ```
@@ -41,7 +51,10 @@ uv run backend.main.py
   and a recent temperature trend. **Save sample** captures the reading shown
   when the form opened.
 - **History** lists the latest 200 saved brews. Tap a brew for its measurements,
-  optical profile, and available temperature history. Pull to refresh the list.
+  optical profile, and available temperature history. History charts support
+  TDS, light and temperature comparisons and rating comparisons. Rate brews from 1 to 10,
+  add notes of up to 2,000 characters, or delete a brew and its saved readings.
+  Pull to refresh the list.
 - **Compare** shows two distinct saved brews side by side and overlays their
   temperature traces when both have multiple measured temperatures.
 - **Perfect Cup** unlocks after five distinct, rated, real brews with usable
@@ -66,6 +79,7 @@ The app bundles Figtree with its license in `assets/fonts/OFL.txt`. [Figtree](ht
 
 The USB-powered **Seeed Studio XIAO ESP32-C3** advertises as **Coffee Sensor**.
 Its TSL2591 measures ambient light. The build uses three sensors and no external LEDs.
+The present setup uses USB power; battery operation is a future hardware step.
 
 | Sensor connection | Printed XIAO pin | ESP32-C3 GPIO |
 | --- | --- | --- |
@@ -89,14 +103,19 @@ Unified Sensor 1.1.15 and Adafruit BusIO 1.17.4. Upload
 `firmware/coffee_sensor/coffee_sensor.ino` and open the Serial Monitor at
 **115200 baud**. USB and Bluetooth carry the same newline-delimited JSON.
 
-On a Mac with Xcode set up, connect a physical iPhone and run from the repo root:
+For an Xcode build, first generate the native iOS project from the repo root.
+The generated `ios/` directory is ignored by Git.
 
-```powershell
+```sh
 npm ci
-npx expo run:ios --device
+npx expo prebuild --platform ios
+open ios/*.xcworkspace
 ```
 
-Select the iPhone when prompted and set up Xcode signing if required. See
+In Xcode, select the app target, configure your signing team, choose your
+connected iPhone as the run destination, and build and run. For a development
+build, start Metro from the repo root with `npx expo start --dev-client`.
+Set the API URL before starting Metro and keep the phone able to reach it. See
 [Expo's local iOS build guide](https://docs.expo.dev/guides/local-app-development/).
 Open **Live**, tap **Connect sensor**, and grant the Bluetooth permission when
 prompted. Brew connects to the first nearby board advertising the Coffee
@@ -109,10 +128,12 @@ the configured API to be reachable. Expo Go supports the USB feed and demos.
 ## Feed Live from the sensor
 
 For USB, pipe a running serial monitor's firmware JSON Lines into the ingestion command.
-This example uses Arduino CLI. Replace `COM7` with the sensor's actual port. [Arduino CLI monitor](https://docs.arduino.cc/arduino-cli/commands-reference/arduino-cli_monitor)
+This example uses Arduino CLI on macOS. Find the current sensor port with
+`arduino-cli board list`, then replace `/dev/cu.usbmodem1101` below with it.
+Set `DATABASE_URL` in this terminal too. [Arduino CLI monitor](https://docs.arduino.cc/arduino-cli/commands-reference/arduino-cli_monitor)
 
-```powershell
-arduino-cli monitor --port COM7 --config baudrate=115200 --quiet --raw | uv run --locked python -m backend.store_readings --live --device-id sensor-1 --sample-id live-capture
+```sh
+arduino-cli monitor --port /dev/cu.usbmodem1101 --config baudrate=115200 --quiet --raw | uv run --locked python -m backend.store_readings --live --device-id sensor-1 --sample-id live-capture
 ```
 
 Set `DATABASE_URL` in the ingestion terminal to a connection URL for the same
@@ -127,7 +148,7 @@ Retrying the same save returns the same brew.
 
 ## Import a saved capture
 
-```powershell
+```sh
 uv run --locked python -m backend.store_readings --input readings.jsonl --device-id sensor-1 --sample-id brew-001
 ```
 
@@ -141,8 +162,7 @@ lines and returns a failing exit status when any line is rejected.
 ## Host the API on Render
 
 Create a Postgres database and a Python web service in the same Render region.
-The free plans work for a class demo. Free Postgres expires 30 days after
-creation. [Render free-tier limits](https://render.com/docs/free#free-postgres)
+Choose a database plan with the retention required for your saved brews.
 
 | Web service setting | Value |
 | --- | --- |
@@ -172,6 +192,8 @@ A demo is created when requested from the app.
 | `GET /api/perfect-cup` | Eligible rating count, unlock threshold, and the selected reference reading once unlocked |
 | `GET /api/samples/profile?device_id=sensor-1&sample_id=brew-001` | Measurements, temperature series, and taste rating for a saved brew |
 | `PUT /api/samples/rating?device_id=sensor-1&sample_id=brew-001` | Saves or replaces the brew's integer rating from 1 to 10, sent as `{"rating": 8}` |
+| `PUT /api/samples/notes?device_id=sensor-1&sample_id=brew-001` | Saves notes of up to 2,000 characters, sent as `{"notes": "Smooth finish"}` |
+| `DELETE /api/samples?device_id=sensor-1&sample_id=brew-001` | Deletes the saved brew, readings, rating, and notes |
 
 A saved sample is identified by the device ID and sample ID together.
 URL-encode both IDs when building requests. The sample list is ordered by
@@ -186,6 +208,24 @@ use the stored TDS assumption and known coffee fraction. Other saved brews
 with matching sensor settings use a linear estimate between the water and
 reference coffee readings, capped at those endpoints. Live sensor readings
 have no TDS estimate.
+
+The reference assumptions live in `backend/tds.py`. The seeded coffee reference
+uses an assumed mass fraction of `0.0125` (1.25%), with full-strength, half-strength
+and water samples identified by specific saved sample IDs. A fresh database
+needs those original samples before the backfill can create a calibration.
+The optical estimate uses matching gain and integration time and caps the
+result between water and the reference coffee. The displayed TDS percentage
+comes from these stored assumptions and optical calculations. The SEN0244
+firmware supplies raw ADC counts and millivolts; its ppm calibration remains
+to be completed.
+
+The app's **Light through brew** percentage uses a separate fixed water
+reference in `src/features/brews/presentation.ts` (236 broadband counts at
+25× gain and 300 ms). It applies only to the recorded reference device ID.
+Other device IDs display this percentage as unavailable even when raw light
+counts are present. Changing phones can change the BLE device identifier.
+Keep the lighting, container and sensor placement consistent when comparing
+optical samples with the stored references.
 
 The profile defaults to the latest inserted reading. An optional positive
 `reading_id` selects a specific snapshot. An unknown sample or a reading ID
@@ -210,8 +250,8 @@ Create a separate Postgres database named `coffee_sensor_test` and set
 `TEST_DATABASE_URL` to its connection URL. The test role needs permission to
 create schemas in that database. Each test creates and drops its own schema.
 
-```powershell
-$env:TEST_DATABASE_URL = 'postgresql://YOUR_ROLE@127.0.0.1:5432/coffee_sensor_test'
+```sh
+export TEST_DATABASE_URL='postgresql://YOUR_ROLE@127.0.0.1:5432/coffee_sensor_test'
 npx expo lint
 npx tsc --noEmit
 node --test tests/*.test.mjs
@@ -223,3 +263,12 @@ uv run --locked mypy backend --explicit-package-bases --ignore-missing-imports -
 
 `uv sync --locked --no-dev` installs only runtime dependencies for deployment.
 Use Uvicorn without `--reload` outside development.
+
+Bench checks on December 2, 2026 verified the firmware build and upload, matching
+USB and BLE records, converter acceptance, and storage of real readings in a
+temporary Postgres database. The SEN0244 signal rose from 7–13 mV before immersion
+to 381–395 mV in room-temperature tap water. A December 3 check received valid
+temperature, broadband, infrared and electrical readings again. Those checks
+confirm sensor communication and sample response. TDS calibration, the full
+iPhone connection-and-save workflow, and final enclosure assembly still need
+verification for the finished device.
