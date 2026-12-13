@@ -90,6 +90,16 @@ class BrewApiTests(TestCase):
         with connect(database_url, autocommit=True) as connection:
             connection.execute(sql.SQL("DROP SCHEMA {} CASCADE").format(schema))
 
+    def test_demo_repeats_model_selection_without_saving_samples(self) -> None:
+        demo = self.client.get("/api/perfect-cup/demo")
+        self.assertEqual(demo.status_code, 200, demo.text)
+        result = demo.json()
+        self.assertEqual(len(result["brews"]), 20)
+        self.assertEqual(result["selection"]["method"], "learned_preference")
+        self.assertEqual(result, self.client.get("/api/perfect-cup/demo").json())
+        self.assertEqual(self.client.get("/api/perfect-cup").json()["rated_count"], 0)
+        self.assertEqual(self.client.get("/api/samples").json(), [])
+
     def test_perfect_cup_counts_rated_brews_across_capture_ids(self) -> None:
         def rate(device_id: str, sample_id: str, rating: int) -> None:
             response = self.client.put(
@@ -126,7 +136,6 @@ class BrewApiTests(TestCase):
                 "Demo",
             )
         rate("sensor-1", "missing", 10)
-        rate(demo.device_id, demo.sample_id, 10)
 
         self.ingest((1, 57.0), sample_id="unrated", live=False)
         for number, rating in enumerate((9, 4, 9), start=1):
@@ -140,13 +149,14 @@ class BrewApiTests(TestCase):
             locked.json(),
             {
                 "rated_count": 4,
+                "explanation": [],
                 "required_ratings": 5,
                 "method": None,
                 "source": None,
             },
         )
 
-        rate("sensor-1", "unrated", 5)
+        rate(demo.device_id, demo.sample_id, 10)
         unlocked = self.client.get("/api/perfect-cup")
         self.assertEqual(unlocked.status_code, 200, unlocked.text)
         self.assertEqual(unlocked.headers["Cache-Control"], "no-store")
@@ -154,17 +164,17 @@ class BrewApiTests(TestCase):
         self.assertEqual(unlocked.json()["method"], "highest_rated")
         source = unlocked.json()["source"]
         self.assertEqual(
-            (source["device_id"], source["sample_id"]), ("sensor-1", "brew-3")
+            (source["device_id"], source["sample_id"]), (demo.device_id, demo.sample_id)
         )
         profile = self.client.get("/api/samples/profile", params=source)
         self.assertEqual(profile.status_code, 200, profile.text)
-        self.assertEqual(profile.json()["temperature_c"], 59.8)
+        self.assertEqual(profile.json()["temperature_c"], 65.0)
 
-        rate("usb-import", "brew-1", 10)
+        rate(demo.device_id, demo.sample_id, 7)
         updated_source = self.client.get("/api/perfect-cup").json()["source"]
         self.assertEqual(
             (updated_source["device_id"], updated_source["sample_id"]),
-            ("usb-import", "brew-1"),
+            ("sensor-1", "brew-3"),
         )
 
     def test_perfect_cup_uses_stored_optical_readings_to_select_a_reference(

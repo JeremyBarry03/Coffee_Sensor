@@ -10,7 +10,12 @@ from fastapi.responses import JSONResponse, Response
 from psycopg import Error as PostgresError
 
 from backend.database import connect_database, get_database_url
-from backend.perfect_cup import PerfectCup, select_perfect_cup
+from backend.perfect_cup import (
+    DemoCup,
+    PerfectCup,
+    generate_demo_cup,
+    select_perfect_cup,
+)
 from backend.profiles import (
     LiveReadings,
     SampleNotes,
@@ -127,6 +132,10 @@ def create_app() -> FastAPI:
     def perfect_cup(store: StoreDependency, response: Response) -> PerfectCup:
         response.headers["Cache-Control"] = NO_STORE
         return select_perfect_cup(store.list_rated_brews())
+
+    @application.get("/api/perfect-cup/demo", response_model=DemoCup)
+    def perfect_cup_demo() -> DemoCup:
+        return generate_demo_cup()
 
     @application.get("/api/samples/profile", response_model=SampleProfile)
     def sample_profile(

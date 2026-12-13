@@ -57,8 +57,9 @@ uv run backend.main.py
   Pull to refresh the list.
 - **Compare** shows two distinct saved brews side by side and overlays their
   temperature traces when both have multiple measured temperatures.
-- **Perfect Cup** unlocks after five distinct, rated, real brews with usable
-  readings. **Generate ideal cup** shows the readings from the highest-rated
+- **Perfect Cup** unlocks after five distinct rated brews with usable readings.
+  Simulated and sensor-recorded brews both count and can be recommended.
+  **Generate ideal cup** shows the readings from the highest-rated
   brew, with ties going to the latest one.
   With at least 20 usable rated brews, logistic regression can learn from
   temperature, raw optical counts, and electrical voltage. It uses optical
@@ -67,6 +68,10 @@ uv run backend.main.py
   It trains on older brews and checks the latest six. If both rating groups
   are represented and balanced accuracy reaches 75%, it selects the saved
   brew rated 8/10 or higher that scores best under the model.
+  **Generate 20 demo brews** runs the same selector on a repeatable simulated
+  batch with warmer brews rated higher. The batch stays outside History.
+  **Explain this cup** shows the validation calculation and each input's
+  contribution, or the rating rule when the model cannot select a brew.
   **View source brew** opens the saved readings used for the result.
 
 To try the screens without a sensor, use **Create demo sample** on Live. Each

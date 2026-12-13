@@ -585,22 +585,20 @@ class ReadingStore:
         ]
 
     def list_rated_brews(self) -> list[RatedBrew]:
-        """Return one usable snapshot per real rated brew, oldest first."""
+        """Return one usable snapshot per rated brew, oldest first."""
         rows = self._connection.execute(
             """
             SELECT s.device_id, s.sample_id, r.id AS reading_id, s.rating, r.temperature_c,
                 r.broadband_counts, r.infrared_counts, r.voltage_mv, r.gain, r.integration_ms
             FROM sample_ratings s
-            LEFT JOIN sample_metadata m USING (device_id, sample_id)
             CROSS JOIN LATERAL (
                 SELECT id, temperature_c, broadband_counts, infrared_counts, voltage_mv,
                     gain, integration_ms
                 FROM readings WHERE device_id = s.device_id AND sample_id = s.sample_id
                 ORDER BY id DESC LIMIT 1
             ) r
-            WHERE COALESCE(m.is_simulated, 0) = 0
-                AND (r.temperature_c IS NOT NULL OR r.broadband_counts IS NOT NULL
-                    OR r.infrared_counts IS NOT NULL OR r.voltage_mv IS NOT NULL)
+            WHERE r.temperature_c IS NOT NULL OR r.broadband_counts IS NOT NULL
+                OR r.infrared_counts IS NOT NULL OR r.voltage_mv IS NOT NULL
             ORDER BY r.id
             """
         ).fetchall()

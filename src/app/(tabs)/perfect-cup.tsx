@@ -9,10 +9,10 @@ import { BrewScreen } from '~/components/brew/screen';
 import { TemperatureDial } from '~/components/brew/temperature-dial';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { brewDetailHref, OPTICAL_MEASUREMENTS } from '~/features/brews/presentation';
+import { OPTICAL_MEASUREMENTS } from '~/features/brews/presentation';
 import { useBrewRequest, useSampleProfile } from '~/hooks/use-brew-request';
 import { useTheme } from '~/hooks/use-theme';
-import { getPerfectCup } from '~/services/coffee-api';
+import { getDemoCup, getPerfectCup } from '~/services/coffee-api';
 
 interface RatingProgressProps {
   ratedCount: number;
@@ -45,8 +45,24 @@ function RatingProgress({ ratedCount, requiredRatings }: RatingProgressProps) {
   );
 }
 
+function Explanation({ lines }: { lines?: string[] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={styles.section}>
+      <BrewButton title={open ? 'Hide calculation' : 'Explain this cup'} tone="quiet" onPress={() => setOpen(!open)} />
+      {open && (lines?.length ? lines : ['Calculation details are unavailable for this result.']).map(line => (
+        <ThemedText key={line}>{line}</ThemedText>
+      ))}
+    </View>
+  );
+}
+
 export default function PerfectCupScreen() {
-  const cup = useBrewRequest(getPerfectCup, { keepPreviousData: false });
+  const [demoMode, setDemoMode] = useState(false);
+  const demo = useBrewRequest(demoMode ? getDemoCup : null);
+  const demoCup = demo.data?.selection;
+  const winner = demo.data?.brews.find(row => row.reading_id === demoCup?.source?.reading_id);
+  const cup = useBrewRequest(demoMode ? null : getPerfectCup, { keepPreviousData: false });
   const [hasGenerated, setHasGenerated] = useState(false);
   const source = cup.data?.source ?? null;
   const reference = hasGenerated ? source : null;
@@ -56,7 +72,19 @@ export default function PerfectCupScreen() {
   return (
     <BrewScreen
       title="Perfect Cup"
-      refreshControl={<RefreshControl refreshing={cup.data !== null && cup.loading} onRefresh={cup.refresh} />}>
+      refreshControl={<RefreshControl refreshing={demoMode ? demo.refreshing : cup.refreshing} onRefresh={demoMode ? demo.refresh : cup.refresh} />}>
+      <BrewButton title={demoMode ? 'Return to my brews' : 'Generate 20 demo brews'} onPress={() => setDemoMode(!demoMode)} />
+      {demoMode && <BrewLoadStatus loading={demo.loading} error={demo.error} onRetry={demo.refresh} />}
+      {demoMode && winner && demoCup && (
+        <View style={styles.section}>
+          <ThemedText type="section">{winner.sample_id} · {winner.rating}/10</ThemedText>
+          <ThemedText>{demoCup.method === 'learned_preference' ? 'Selected by logistic regression' : 'Selected by highest rating'}</ThemedText>
+          <ThemedText themeColor="textSecondary">20 simulated brews. Warmer samples receive 8–10 points and cooler samples receive 4–7. Each run repeats the same classroom example.</ThemedText>
+          <TemperatureDial temperatureC={winner.temperature_c} label="Selected temperature" />
+          <ThemedText>Broadband {winner.broadband_counts} counts · Infrared {winner.infrared_counts} counts · Voltage {winner.voltage_mv} mV</ThemedText>
+          <Explanation lines={demoCup.explanation} />
+        </View>
+      )}
       <BrewLoadStatus loading={cup.data === null && cup.loading} error={cup.error} onRetry={cup.refresh} />
       {cup.data && !source ? (
         <RatingProgress ratedCount={cup.data.rated_count} requiredRatings={cup.data.required_ratings} />
@@ -84,11 +112,7 @@ export default function PerfectCupScreen() {
           </ThemedText>
           <TemperatureDial temperatureC={brew.temperature_c} label="Ideal temperature" />
           <MeasurementTable profiles={[brew]} measurements={OPTICAL_MEASUREMENTS} />
-          <BrewButton
-            title="View source brew"
-            tone="quiet"
-            onPress={() => router.push(brewDetailHref(brew, brew.reading_id))}
-          />
+          <Explanation lines={cup.data?.explanation} />
         </View>
       ) : null}
     </BrewScreen>

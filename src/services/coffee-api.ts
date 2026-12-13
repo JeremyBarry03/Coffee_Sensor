@@ -27,6 +27,7 @@ export interface SampleReference extends SampleIdentity {
 }
 
 export interface PerfectCup {
+  explanation?: string[];
   rated_count: number;
   required_ratings: number;
   method: 'highest_rated' | 'learned_temperature' | 'learned_preference' | null;
@@ -138,6 +139,20 @@ export async function deleteSample(
 
 export function getPerfectCup(signal: AbortSignal): Promise<PerfectCup> {
   return requestJson('/api/perfect-cup', signal);
+}
+
+interface DemoBrew {
+  reading_id: number;
+  sample_id: string;
+  temperature_c: number;
+  broadband_counts: number;
+  infrared_counts: number;
+  voltage_mv: number;
+  rating: number;
+}
+
+export function getDemoCup(signal: AbortSignal): Promise<{ selection: PerfectCup; brews: DemoBrew[] }> {
+  return requestJson('/api/perfect-cup/demo', signal);
 }
 
 export function getSampleProfile(sample: SampleReference, signal: AbortSignal): Promise<SampleProfile> {
