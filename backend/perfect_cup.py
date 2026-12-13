@@ -14,6 +14,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from backend.store_readings import RatedBrew
+from backend.tds import Tds, estimate_tds
 
 REQUIRED_RATINGS = 5
 FAVORITE_RATING = 8
@@ -192,6 +193,7 @@ def select_perfect_cup(brews: Sequence[RatedBrew]) -> PerfectCup:
 class DemoCup(BaseModel):
     selection: PerfectCup
     brews: list[RatedBrew]
+    selected_tds: Tds | None
 
 
 def generate_demo_cup() -> DemoCup:
@@ -215,4 +217,17 @@ def generate_demo_cup() -> DemoCup:
                 100,
             )
         )
-    return DemoCup(selection=select_perfect_cup(brews), brews=brews)
+    selection = select_perfect_cup(brews)
+    winner = next(
+        b
+        for b in brews
+        if selection.source and b.reading_id == selection.source.reading_id
+    )
+    return DemoCup(
+        selection=selection,
+        brews=brews,
+        selected_tds=estimate_tds(
+            is_simulated=True,
+            broadband_counts=winner.broadband_counts,
+        ),
+    )

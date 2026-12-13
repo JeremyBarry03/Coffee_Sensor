@@ -4,15 +4,14 @@ import { RefreshControl, StyleSheet, View } from 'react-native';
 
 import { BrewButton } from '~/components/brew/button';
 import { BrewLoadStatus } from '~/components/brew/load-status';
-import { MeasurementTable } from '~/components/brew/measurement-table';
 import { BrewScreen } from '~/components/brew/screen';
 import { TemperatureDial } from '~/components/brew/temperature-dial';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { OPTICAL_MEASUREMENTS } from '~/features/brews/presentation';
+import { formatMeasurement, OPTICAL_MEASUREMENTS } from '~/features/brews/presentation';
 import { useBrewRequest, useSampleProfile } from '~/hooks/use-brew-request';
 import { useTheme } from '~/hooks/use-theme';
-import { getDemoCup, getPerfectCup } from '~/services/coffee-api';
+import { type BrewMeasurements, getDemoCup, getPerfectCup } from '~/services/coffee-api';
 
 interface RatingProgressProps {
   ratedCount: number;
@@ -41,6 +40,17 @@ function RatingProgress({ ratedCount, requiredRatings }: RatingProgressProps) {
       </ThemedText>
       <BrewButton title="Rate a brew" onPress={() => router.navigate('/history')} />
       <BrewButton title="Generate ideal cup" disabled onPress={() => {}} />
+    </View>
+  );
+}
+
+function IdealOptics({ brew }: { brew: BrewMeasurements }) {
+  return (
+    <View style={styles.section}>
+      {OPTICAL_MEASUREMENTS.map(metric => (
+        <ThemedText key={metric.key}>Ideal {metric.label === 'TDS' ? 'TDS' : 'light through brew'} · {formatMeasurement(brew, metric)}</ThemedText>
+      ))}
+      {brew.is_simulated && <ThemedText themeColor="textSecondary">Both targets are simulated estimates from the selected brew’s broadband reading.</ThemedText>}
     </View>
   );
 }
@@ -81,6 +91,8 @@ export default function PerfectCupScreen() {
           <ThemedText>{demoCup.method === 'learned_preference' ? 'Selected by logistic regression' : 'Selected by highest rating'}</ThemedText>
           <ThemedText themeColor="textSecondary">20 simulated brews. Warmer samples receive 8–10 points and cooler samples receive 4–7. Each run repeats the same classroom example.</ThemedText>
           <TemperatureDial temperatureC={winner.temperature_c} label="Selected temperature" />
+          <IdealOptics brew={{ is_simulated: true, temperature_c: winner.temperature_c,
+            electrical_signal_mv: winner.voltage_mv, optical: winner, tds: demo.data?.selected_tds }} />
           <ThemedText>Broadband {winner.broadband_counts} counts · Infrared {winner.infrared_counts} counts · Voltage {winner.voltage_mv} mV</ThemedText>
           <Explanation lines={demoCup.explanation} />
         </View>
@@ -111,7 +123,7 @@ export default function PerfectCupScreen() {
             {`Based on ${brew.display_name}${brew.rating == null ? '' : ` · ${brew.rating}/10`}`}
           </ThemedText>
           <TemperatureDial temperatureC={brew.temperature_c} label="Ideal temperature" />
-          <MeasurementTable profiles={[brew]} measurements={OPTICAL_MEASUREMENTS} />
+          <IdealOptics brew={brew} />
           <Explanation lines={cup.data?.explanation} />
         </View>
       ) : null}

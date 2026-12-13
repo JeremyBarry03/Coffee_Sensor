@@ -142,6 +142,8 @@ export function getPerfectCup(signal: AbortSignal): Promise<PerfectCup> {
 }
 
 interface DemoBrew {
+  gain: number;
+  integration_ms: number;
   reading_id: number;
   sample_id: string;
   temperature_c: number;
@@ -151,7 +153,7 @@ interface DemoBrew {
   rating: number;
 }
 
-export function getDemoCup(signal: AbortSignal): Promise<{ selection: PerfectCup; brews: DemoBrew[] }> {
+export function getDemoCup(signal: AbortSignal): Promise<{ selection: PerfectCup; brews: DemoBrew[]; selected_tds: Tds | null }> {
   return requestJson('/api/perfect-cup/demo', signal);
 }
 
