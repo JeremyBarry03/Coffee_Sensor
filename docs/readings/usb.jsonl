@@ -1,0 +1,9 @@
+{"sequence":5,"uptime_ms":10352,"temperature_c":18.87,"broadband_counts":1182,"infrared_counts":574,"gain":25,"integration_ms":300,"raw_adc":17,"voltage_mv":7}
+{"sequence":6,"uptime_ms":12431,"temperature_c":18.87,"broadband_counts":1183,"infrared_counts":574,"gain":25,"integration_ms":300,"raw_adc":24,"voltage_mv":13}
+{"sequence":7,"uptime_ms":14510,"temperature_c":18.81,"broadband_counts":1181,"infrared_counts":574,"gain":25,"integration_ms":300,"raw_adc":10,"voltage_mv":13}
+{"sequence":8,"uptime_ms":16589,"temperature_c":18.87,"broadband_counts":1182,"infrared_counts":574,"gain":25,"integration_ms":300,"raw_adc":16,"voltage_mv":13}
+{"sequence":9,"uptime_ms":18668,"temperature_c":18.81,"broadband_counts":1180,"infrared_counts":574,"gain":25,"integration_ms":300,"raw_adc":10,"voltage_mv":12}
+{"sequence":10,"uptime_ms":20747,"temperature_c":18.81,"broadband_counts":1180,"infrared_counts":573,"gain":25,"integration_ms":300,"raw_adc":16,"voltage_mv":7}
+{"sequence":11,"uptime_ms":22826,"temperature_c":18.87,"broadband_counts":1180,"infrared_counts":573,"gain":25,"integration_ms":300,"raw_adc":7,"voltage_mv":7}
+{"sequence":12,"uptime_ms":24905,"temperature_c":18.81,"broadband_counts":1179,"infrared_counts":573,"gain":25,"integration_ms":300,"raw_adc":16,"voltage_mv":13}
+{"sequence":13,"uptime_ms":26984,"temperature_c":18.81,"broadband_counts":1178,"infrared_counts":572,"gain":25,"integration_ms":300,"raw_adc":7,"voltage_mv":7}

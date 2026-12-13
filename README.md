@@ -1,279 +1,106 @@
-# Coffee Sensor
+**Brew**
 
-Brew is an iPhone app for viewing coffee sensor readings, saving brews,
-recording taste ratings and notes, comparing samples, and selecting a reference
-cup from your rated history. The current hardware is a USB-powered XIAO
-ESP32-C3 with temperature, ambient-light, and electrical-conductivity sensors.
+Jeremy Barry and Sam Harrington
 
-The repository root is the Expo SDK 58 project for iOS. Screens and
-navigation live in `src/app/`, shared UI in `src/components/`, and the API and
-ingestion tools in `backend/`. The ESP32 sketch and reading converter live in
-`firmware/`.
+DATA 440, Automation and Workflows, William and Mary, Fall 2026
 
-## Run Brew
+**Why we did this**
 
-For the hardware workflow, use the Xcode build instructions under
-**Connect a sensor over Bluetooth** below. Install Node.js, npm, Python 3.11
-or newer, uv, Xcode, and Postgres for local development.
+Both Jeremy and Sam wanted to get into hardware. Neither had much experience with it. Around the same time, our roommate Cooper got a new coffee machine and said it was one of the best machines there is. That gave us a question to work on: what makes a good cup of coffee, and can we measure it?
 
-For a UI preview with demos or the backend USB feed, use Expo Go. From the
-repository root, use a Node.js LTS release supported by Expo SDK 58.
+We wanted to make a device that collects information from a cup, sends it to an app and keeps track of it over time. The longer term idea was to use those records to understand what makes a cup better. We started with a lot of ideas, including pH, caffeine, aroma and color. Those measurements could help describe acidity, roast, bitterness and other things people notice in coffee.
 
-```sh
-npm ci
-npx expo start
-```
+Cost narrowed the project down. We chose sensors we could afford and build with. The final device measures temperature, light and electrical conductivity. The TDS probe gives us a conductivity reading that can be used as a rough indicator of dissolved material. It does not identify what those materials are.
 
-Press `s` in the Expo terminal if needed to switch to Expo Go, then open the QR
-code with Expo Go for SDK 58. Keep the phone and computer on the
-same Wi-Fi. On iPhone, sign in to Expo Go and run `npx expo login` on the
-computer with the same account. [Expo setup guide](https://docs.expo.dev/get-started/start-developing/)
+**What we made**
 
-Set `EXPO_PUBLIC_API_URL` in `.env.local` to the computer's LAN address with port 8000
-or a reachable HTTPS API URL. Reload Expo Go after changing it. Expo includes
-this public configuration value in the app bundle.
+Brew is a handheld coffee sensor and an iPhone app. The device reads the sensors together. The phone receives readings over Bluetooth. A user can save one, name the cup, rate it from 1 to 10 and add notes about how it was made. Saved cups can be viewed over time and compared.
 
-Create a local Postgres database named `coffee_sensor`. Set `DATABASE_URL`
-to its connection URL in the terminal that runs FastAPI. The database role
-needs permission to create tables and indexes in the target schema. Keep the
-URL in your server environment. The Expo app only needs `EXPO_PUBLIC_API_URL`.
+Without the device, someone would have to use separate sensors, write down each measurement and move the results into a spreadsheet before looking for patterns. Brew puts those measurements together in one workflow.
 
-From the repository root, start FastAPI in a second terminal. Replace
-`YOUR_ROLE` and supply credentials through your normal Postgres setup.
+The project also has a USB path for collecting and importing readings, and a Python API and PostgreSQL database for saved samples. The app gives the readings a place to go and makes them easier to review.
 
-```sh
-export DATABASE_URL='postgresql://YOUR_ROLE@127.0.0.1:5432/coffee_sensor'
+**The device**
+
+The device uses a Seeed Studio XIAO ESP32-C3 and three sensors:
+
+- The DS18B20 measures temperature.
+- The TSL2591 measures broadband light and infrared light reaching the sensor. It is a light-intensity sensor, not the color sensor we originally planned.
+- The SEN0244 measures electrical conductivity and sends an analog voltage to the board. Brew reports the raw ADC count and millivolts.
+
+We first laid out the parts on a breadboard, then soldered the connections together. The original plan included a color sensor, but it was damaged during soldering and we left it out of the final build. We also removed the LEDs. Using the room's light simplified the wiring and meant fewer parts to solder. It also made the readings more sensitive to where the device and cup are placed.
+
+The finished circuit is wrapped with electrical tape to help keep connections from touching. We also designed a handheld enclosure in Fusion 360. These show the physical build and the enclosure design:
+
+docs/photos/device.jpg
+
+docs/photos/enclosure-design.png
+
+The project is powered over USB for now. Battery power is something we may add later.
+
+**The app and data flow**
+
+You can see the path from the sensors to the app and database here:
+
+docs/workflow.png
+
+The firmware sends newline-delimited JSON readings over USB or Bluetooth. A Bluetooth reading can arrive in pieces, so the app waits until it has a complete line before updating the Live screen. When a user saves a cup, the app sends the selected reading to the Python API. The API validates and stores it in PostgreSQL. History shows saved cups, and Compare puts two cups next to each other.
+
+A person still chooses when to take a reading, names the cup and decides how much they liked it. Sensor readings, transfer, storage and display are handled by the project. This turns several manual steps into one repeatable workflow.
+
+The app demo is in docs/videos/brew.mp4. It shows readings arriving over Bluetooth, saving a cup, adding a rating and note, and comparing cups in History.
+
+**Testing and what we found**
+
+We tried full-strength coffee, coffee mixed with an equal amount of water, and water to get reference readings. This gave us a starting point for comparing the samples. It is a project calibration based on our own reference cups, not a lab measurement of the coffee's actual chemical content.
+
+In one comparison, Brew showed a higher TDS estimate for coffee from Commons Dining than for the coffee from Cooper's machine. We suspect more particles may have made it through the Commons Dining coffee filter, but the device cannot identify particles or prove that this is why the readings differed.
+
+The room light affected the light readings more than we expected. Moving a cup or changing the surrounding light can change the result. Comparisons are most useful when the cup, sensor position and lighting stay the same.
+
+We also checked that USB and Bluetooth carried the same readings. On December 2, we recorded nine readings over USB and eight over Bluetooth. The eight records captured by both methods matched across all nine sensor fields.
+
+To check that the conductivity probe responded to liquid, we compared readings before and after putting its tip in room-temperature tap water. The dry probe was around 7 to 13 millivolts. In the water capture, readings rose to about 381 to 395 millivolts. The graph and capture are here:
+
+docs/readings/tap-water.svg
+
+docs/readings/tap-water.jsonl
+
+The two coffee samples we compared in the app are shown here:
+
+docs/photos/compare.jpg
+
+We also saved a water sample in the app. Its note was “Cold and delicious.”
+
+docs/photos/water.jpg
+
+**Reproducing the project**
+
+The repository includes the firmware, app, Python API, database workflow and sample sensor captures. A new user can run a demo without the device, or follow docs/setup.txt to configure the API and database, connect the sensor, and build the iPhone app in Xcode.
+
+For the Python environment, the project uses uv. From the repository folder, run:
+
 uv sync --locked
-uv run backend.main.py
-```
 
-- **Live** shows the sensor temperature, electrical signal, raw optical counts,
-  and a recent temperature trend. **Save sample** captures the reading shown
-  when the form opened.
-- **History** lists the latest 200 saved brews. Tap a brew for its measurements,
-  optical profile, and available temperature history. History charts support
-  TDS, light and temperature comparisons and rating comparisons. Rate brews from 1 to 10,
-  add notes of up to 2,000 characters, or delete a brew and its saved readings.
-  Pull to refresh the list.
-- **Compare** shows two distinct saved brews side by side and overlays their
-  temperature traces when both have multiple measured temperatures.
-- **Perfect Cup** unlocks after five distinct rated brews with usable readings.
-  Simulated and sensor-recorded brews both count and can be recommended.
-  **Generate ideal cup** shows the readings from the highest-rated
-  brew, with ties going to the latest one.
-  With at least 20 usable rated brews, logistic regression can learn from
-  temperature, raw optical counts, and electrical voltage. It uses optical
-  counts at the most common gain and integration time in training, fills
-  missing values from the training medians, and scales each measurement.
-  It trains on older brews and checks the latest six. If both rating groups
-  are represented and balanced accuracy reaches 75%, it selects the saved
-  brew rated 8/10 or higher that scores best under the model.
-  **Generate 20 demo brews** runs the same selector on a repeatable simulated
-  batch with warmer brews rated higher. The batch stays outside History.
-  **Explain this cup** shows the validation calculation and each input's
-  contribution, or the rating rule when the model cannot select a brew.
-  **View source brew** opens the saved readings used for the result.
+The saved USB, Bluetooth and tap-water readings in docs/readings can be used to repeat the data conversion and compare the records. The tap-water example above converts a saved capture. Setup instructions also explain how to import JSON Lines or feed live USB readings into the database.
 
-To try the screens without a sensor, use **Create demo sample** on Live. Each
-demo is a single snapshot labeled **Simulated**. Names support up to 80
-characters. Saved dates use the phone's local timezone.
+The importer checks each JSON line against the expected sensor fields. It logs rejected lines and returns an error status if a line is invalid, so malformed data is visible instead of silently becoming a saved brew. The device can also send a null conductivity reading when temperature is unavailable or above its 55 degree Celsius cutoff.
 
-The app bundles Figtree with its license in `assets/fonts/OFL.txt`. [Figtree](https://github.com/erikdkennedy/figtree)
+**Limits and what we would change**
 
-## Connect a sensor over Bluetooth
+The device measures three useful signals, but those signals do not tell the whole story of a cup. Temperature is direct. The TSL2591 measures light and infrared, not color. The SEN0244 measures conductivity. Its millivolt reading is not a laboratory TDS result, and the probe does not identify the dissolved substances.
 
-The USB-powered **Seeed Studio XIAO ESP32-C3** advertises as **Coffee Sensor**.
-Its TSL2591 measures ambient light. The build uses three sensors and no external LEDs.
-The present setup uses USB power; battery operation is a future hardware step.
+The app's TDS percentage is an estimate based on reference samples and a dilution assumption. It should be used to compare cups made and measured under similar conditions, not as a verified chemical concentration. Room lighting, cup placement and sensor settings also need to stay consistent for light comparisons.
 
-| Sensor connection | Printed XIAO pin | ESP32-C3 GPIO |
-| --- | --- | --- |
-| DFRobot DFR0198 DS18B20 temperature probe, DATA | D2 | 4 |
-| Adafruit #1980 TSL2591, SDA | D4 / SDA | 6 |
-| Adafruit #1980 TSL2591, SCL | D5 / SCL | 7 |
-| DFRobot SEN0244 TDS board, analog output A | D1 / A1 | 3 (ADC1 channel 3) |
+If we built another version, we would protect the optical sensor during assembly, make a more secure enclosure and keep the lighting and cup position fixed. A more controlled way to calibrate the conductivity readings would also make comparisons stronger.
 
-Use XIAO **3V3** and common **GND** for all three modules. Connect a 4.7 kΩ
-pull-up between the DS18B20 data line and 3V3. The TSL2591 uses address `0x29`,
-25× gain and 300 ms integration. The SEN0244 outputs 0–2.3 V, within the
-ESP32-C3’s 0–2.5 V measurement range at 11 dB attenuation. The firmware reports
-the raw 12-bit ADC count and calibrated millivolts from successive conversions.
-When temperature is unavailable or above 55 °C, it skips both conversions and
-sends `null` for both fields. Keep the TDS probe out of samples above 55 °C.
+**How to use the app**
 
-In Arduino IDE, install **esp32 by Espressif Systems 3.3.12**, select
-**XIAO_ESP32C3**, and set **USB CDC On Boot** to **Enabled**. Use OneWire
-2.3.8, DallasTemperature 4.0.6, Adafruit TSL2591 Library 1.4.5, Adafruit
-Unified Sensor 1.1.15 and Adafruit BusIO 1.17.4. Upload
-`firmware/coffee_sensor/coffee_sensor.ino` and open the Serial Monitor at
-**115200 baud**. USB and Bluetooth carry the same newline-delimited JSON.
+With no device, open Live and tap Create demo sample twice. Give the cups different names, then open History to rate them and Compare to view them together. Demo samples are simulated.
 
-For an Xcode build, first generate the native iOS project from the repo root.
-The generated `ios/` directory is ignored by Git.
+With the device, build and run the app on an iPhone in Xcode. Plug the board into USB power, open Live and tap Connect sensor. When readings appear, tap Save sample and name the cup. History shows saved cups. The API needs to be running for saving and browsing saved samples.
 
-```sh
-npm ci
-npx expo prebuild --platform ios
-open ios/*.xcworkspace
-```
+**Who did what**
 
-In Xcode, select the app target, configure your signing team, choose your
-connected iPhone as the run destination, and build and run. For a development
-build, start Metro from the repo root with `npx expo start --dev-client`.
-Set the API URL before starting Metro and keep the phone able to reach it. See
-[Expo's local iOS build guide](https://docs.expo.dev/guides/local-app-development/).
-Open **Live**, tap **Connect sensor**, and grant the Bluetooth permission when
-prompted. Brew connects to the first nearby board advertising the Coffee
-Sensor service. The phone can receive readings directly from the ESP32
-without running FastAPI. Tap **Disconnect sensor** to return to the USB feed.
-While connected, tap **Save sample** to upload the selected Bluetooth reading
-to History. Live Bluetooth display works without FastAPI, and saving requires
-the configured API to be reachable. Expo Go supports the USB feed and demos.
+Sam picked the sensors, wired and soldered the device, and worked on the ML for 'perfect cup of coffee'. Jeremy worked on the app, Bluetooth connection, database and graphs.
 
-## Feed Live from the sensor
-
-For USB, pipe a running serial monitor's firmware JSON Lines into the ingestion command.
-This example uses Arduino CLI on macOS. Find the current sensor port with
-`arduino-cli board list`, then replace `/dev/cu.usbmodem1101` below with it.
-Set `DATABASE_URL` in this terminal too. [Arduino CLI monitor](https://docs.arduino.cc/arduino-cli/commands-reference/arduino-cli_monitor)
-
-```sh
-arduino-cli monitor --port /dev/cu.usbmodem1101 --config baudrate=115200 --quiet --raw | uv run --locked python -m backend.store_readings --live --device-id sensor-1 --sample-id live-capture
-```
-
-Set `DATABASE_URL` in the ingestion terminal to a connection URL for the same
-Postgres database and schema used by FastAPI. If Postgres is hosted, the
-ingestion machine needs a reachable database endpoint.
-
-Live follows the device and capture that reported most recently. A reading is
-fresh for up to ten seconds after arrival on the ingestion host. The live
-buffer retains the latest 600 readings. Saving copies the selected reading and
-up to 119 preceding readings from its uninterrupted sensor window into History.
-Retrying the same save returns the same brew.
-
-## Import a saved capture
-
-```sh
-uv run --locked python -m backend.store_readings --input readings.jsonl --device-id sensor-1 --sample-id brew-001
-```
-
-Set `DATABASE_URL` in the import terminal as for the live feed. Use the flat
-firmware schema with `sequence`, `uptime_ms`, `temperature_c`,
-`broadband_counts`, `infrared_counts`, `gain`, `integration_ms`, `raw_adc`, and
-`voltage_mv`. The importer validates each line, adds device and sample
-identity and processing time, and commits valid readings. It logs rejected
-lines and returns a failing exit status when any line is rejected.
-
-## Host the API on Render
-
-Create a Postgres database and a Python web service in the same Render region.
-Choose a database plan with the retention required for your saved brews.
-
-| Web service setting | Value |
-| --- | --- |
-| Build command | `uv sync --locked --no-dev` |
-| Start command | `uv run --locked --no-dev uvicorn backend.main:app --host 0.0.0.0 --port $PORT` |
-| Health check path | `/api/health` |
-| Environment variable | `DATABASE_URL` set to the Postgres Internal Database URL |
-
-Set `EXPO_PUBLIC_API_URL` in `.env.local` to the web service's HTTPS URL and
-restart Expo. Keep `DATABASE_URL` in Render's server environment. The hosted
-database keeps saved brews across API restarts.
-
-## API
-
-Open <http://127.0.0.1:8000/docs> to try the endpoints. Startup initializes
-the tables in the Postgres database configured by `DATABASE_URL`.
-A demo is created when requested from the app.
-
-| Endpoint | Returns |
-| --- | --- |
-| `GET /api/health` | Database availability |
-| `GET /api/live` | Latest live profile and remaining freshness in milliseconds |
-| `POST /api/live/samples` | Saves the given `device_id` and live `reading_id` under the supplied `name` |
-| `POST /api/bluetooth/samples` | Saves one phone-captured reading from `name`, `device_id`, `received_at`, and the flat firmware fields in `reading` |
-| `POST /api/recordings` | Creates a demo from a body such as `{"name": "Morning coffee"}` and returns the saved sample with status 201 |
-| `GET /api/samples?limit=50&offset=0` | Saved brew summaries, including taste ratings |
-| `GET /api/perfect-cup` | Eligible rating count, unlock threshold, and the selected reference reading once unlocked |
-| `GET /api/samples/profile?device_id=sensor-1&sample_id=brew-001` | Measurements, temperature series, and taste rating for a saved brew |
-| `PUT /api/samples/rating?device_id=sensor-1&sample_id=brew-001` | Saves or replaces the brew's integer rating from 1 to 10, sent as `{"rating": 8}` |
-| `PUT /api/samples/notes?device_id=sensor-1&sample_id=brew-001` | Saves notes of up to 2,000 characters, sent as `{"notes": "Smooth finish"}` |
-| `DELETE /api/samples?device_id=sensor-1&sample_id=brew-001` | Deletes the saved brew, readings, rating, and notes |
-
-A saved sample is identified by the device ID and sample ID together.
-URL-encode both IDs when building requests. The sample list is ordered by
-latest insertion with a default page size of 50 and a maximum of 200.
-
-Saved brew summaries and profiles return `tds` as `null` or an object
-with a mass `fraction` and a `source` of `dilution`, `optical`, or `simulated`.
-For example, a fraction of `0.0125` displays as `1.25%`. On startup,
-the API backfills the original calibration samples when they exist,
-preserving any TDS reference already stored in Postgres. Dilution estimates
-use the stored TDS assumption and known coffee fraction. Other saved brews
-with matching sensor settings use a linear estimate between the water and
-reference coffee readings, capped at those endpoints. Live sensor readings
-have no TDS estimate.
-
-The reference assumptions live in `backend/tds.py`. The seeded coffee reference
-uses an assumed mass fraction of `0.0125` (1.25%), with full-strength, half-strength
-and water samples identified by specific saved sample IDs. A fresh database
-needs those original samples before the backfill can create a calibration.
-The optical estimate uses matching gain and integration time and caps the
-result between water and the reference coffee. The displayed TDS percentage
-comes from these stored assumptions and optical calculations. The SEN0244
-firmware supplies raw ADC counts and millivolts; its ppm calibration remains
-to be completed.
-
-The app's **Light through brew** percentage uses a separate fixed water
-reference in `src/features/brews/presentation.ts` (236 broadband counts at
-25× gain and 300 ms). It applies only to the recorded reference device ID.
-Other device IDs display this percentage as unavailable even when raw light
-counts are present. Changing phones can change the BLE device identifier.
-Keep the lighting, container and sensor placement consistent when comparing
-optical samples with the stored references.
-
-The profile defaults to the latest inserted reading. An optional positive
-`reading_id` selects a specific snapshot. An unknown sample or a reading ID
-from another sample returns 404. Invalid parameters return 422 and unavailable
-storage returns 503. Live and saved profile responses use `Cache-Control: no-store`.
-
-All snapshot measurements come from the selected reading. Temperature traces
-use device uptime relative to the first retained point and start a new window
-after a sensor restart. Missing temperatures leave gaps. The optical profile
-reports raw sensor counts with gain and integration time. Missing measurements
-display as **Unavailable** and measured zero displays as zero. The firmware can
-omit the electrical signal when temperature is unavailable or above 55 °C.
-
-`processed_at_utc` records when the ingestion host handled the reading. Named
-live saves carry the selected reading's arrival time as `recorded_at_utc`.
-Named demos carry their creation time and `is_simulated: true`. Imported
-readings display their processing time with a **Saved** label.
-
-## Verification
-
-Create a separate Postgres database named `coffee_sensor_test` and set
-`TEST_DATABASE_URL` to its connection URL. The test role needs permission to
-create schemas in that database. Each test creates and drops its own schema.
-
-```sh
-export TEST_DATABASE_URL='postgresql://YOUR_ROLE@127.0.0.1:5432/coffee_sensor_test'
-npx expo lint
-npx tsc --noEmit
-node --test tests/*.test.mjs
-uv run --locked python -m unittest discover -s backend -v
-uv run --locked ruff check backend
-uv run --locked ruff format --check backend
-uv run --locked mypy backend --explicit-package-bases --ignore-missing-imports --check-untyped-defs
-```
-
-`uv sync --locked --no-dev` installs only runtime dependencies for deployment.
-Use Uvicorn without `--reload` outside development.
-
-Bench checks on December 2, 2026 verified the firmware build and upload, matching
-USB and BLE records, converter acceptance, and storage of real readings in a
-temporary Postgres database. The SEN0244 signal rose from 7–13 mV before immersion
-to 381–395 mV in room-temperature tap water. A December 3 check received valid
-temperature, broadband, infrared and electrical readings again. Those checks
-confirm sensor communication and sample response. TDS calibration, the full
-iPhone connection-and-save workflow, and final enclosure assembly still need
-verification for the finished device.

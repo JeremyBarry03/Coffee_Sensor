@@ -1,0 +1,32 @@
+Expo setup guide
+https://docs.expo.dev/get-started/start-developing/
+
+Expo's local iOS build guide
+https://docs.expo.dev/guides/local-app-development/
+
+Arduino CLI monitor
+https://docs.arduino.cc/arduino-cli/commands-reference/arduino-cli_monitor
+
+Seeed Studio XIAO ESP32-C3 pin map
+https://wiki.seeedstudio.com/XIAO_ESP32C3_Getting_Started/#pin-map
+
+Espressif ADC documentation
+https://docs.espressif.com/projects/arduino-esp32/en/latest/api/adc.html
+
+Adafruit TSL2591 guide
+https://learn.adafruit.com/adafruit-tsl2591
+
+DallasTemperature library
+https://github.com/milesburton/Arduino-Temperature-Control-Library
+
+DFRobot SEN0244 specifications
+https://www.dfrobot.com/product-1662.html
+
+probe operating limits
+https://wiki.dfrobot.com/sen0244/docs/20305
+
+Figtree
+https://github.com/erikdkennedy/figtree
+
+Figtree license
+assets/fonts/OFL.txt
