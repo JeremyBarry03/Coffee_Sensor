@@ -23,7 +23,7 @@ function RatingProgress({ ratedCount, requiredRatings }: RatingProgressProps) {
   const remaining = requiredRatings - ratedCount;
 
   return (
-    <View style={styles.section}>
+    <View style={[styles.section, styles.ratingProgress]}>
       <ThemedText type="section">{ratedCount} of {requiredRatings} brews rated</ThemedText>
       <View style={styles.progress}>
         {Array.from({ length: requiredRatings }, (_, index) => (
@@ -45,12 +45,15 @@ function RatingProgress({ ratedCount, requiredRatings }: RatingProgressProps) {
 }
 
 function IdealOptics({ brew }: { brew: BrewMeasurements }) {
+  const theme = useTheme();
   return (
-    <View style={styles.section}>
+    <View style={[styles.metrics, { borderColor: theme.divider }]}>
       {OPTICAL_MEASUREMENTS.map(metric => (
-        <ThemedText key={metric.key}>Ideal {metric.label === 'TDS' ? 'TDS' : 'light through brew'} · {formatMeasurement(brew, metric)}</ThemedText>
+        <View key={metric.key} style={styles.metricRow}>
+          <ThemedText themeColor="textSecondary">Ideal {metric.label === 'TDS' ? 'TDS' : 'Light Through Brew'}</ThemedText>
+          <ThemedText type="emphasis">{formatMeasurement(brew, metric)}</ThemedText>
+        </View>
       ))}
-      {brew.is_simulated && <ThemedText themeColor="textSecondary">Both targets are simulated estimates from the selected brew’s broadband reading.</ThemedText>}
     </View>
   );
 }
@@ -83,17 +86,16 @@ export default function PerfectCupScreen() {
     <BrewScreen
       title="Perfect Cup"
       refreshControl={<RefreshControl refreshing={demoMode ? demo.refreshing : cup.refreshing} onRefresh={demoMode ? demo.refresh : cup.refresh} />}>
-      <BrewButton title={demoMode ? 'Return to my brews' : 'Generate 20 demo brews'} onPress={() => setDemoMode(!demoMode)} />
+      <BrewButton title={demoMode ? 'Return to my brews' : 'Generate 20 demo brews (For Ron)'} onPress={() => setDemoMode(!demoMode)} />
       {demoMode && <BrewLoadStatus loading={demo.loading} error={demo.error} onRetry={demo.refresh} />}
       {demoMode && winner && demoCup && (
-        <View style={styles.section}>
-          <ThemedText type="section">{winner.sample_id} · {winner.rating}/10</ThemedText>
-          <ThemedText>{demoCup.method === 'learned_preference' ? 'Selected by logistic regression' : 'Selected by highest rating'}</ThemedText>
-          <ThemedText themeColor="textSecondary">20 simulated brews. Warmer samples receive 8–10 points and cooler samples receive 4–7. Each run repeats the same classroom example.</ThemedText>
-          <TemperatureDial temperatureC={winner.temperature_c} label="Selected temperature" />
+        <View style={styles.demoResult}>
+          <ThemedText type="section" accessibilityRole="header" style={styles.resultTitle}>
+            Your Ideal Cup of Joe
+          </ThemedText>
+          <TemperatureDial temperatureC={winner.temperature_c} label="Ideal temperature" />
           <IdealOptics brew={{ is_simulated: true, temperature_c: winner.temperature_c,
             electrical_signal_mv: winner.voltage_mv, optical: winner, tds: demo.data?.selected_tds }} />
-          <ThemedText>Broadband {winner.broadband_counts} counts · Infrared {winner.infrared_counts} counts · Voltage {winner.voltage_mv} mV</ThemedText>
           <Explanation lines={demoCup.explanation} />
         </View>
       )}
@@ -133,6 +135,21 @@ export default function PerfectCupScreen() {
 
 const styles = StyleSheet.create({
   section: { gap: Spacing.md },
+  ratingProgress: { marginTop: Spacing.lg },
+  demoResult: {
+    marginTop: Spacing.lg,
+    padding: Spacing.md,
+    gap: Spacing.md,
+  },
+  resultTitle: { textAlign: 'center' },
+  metrics: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: Spacing.md, gap: Spacing.sm },
+  metricRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    columnGap: Spacing.md,
+  },
   progress: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, marginVertical: Spacing.sm },
   segment: { flex: 1, height: Spacing.xs, borderRadius: Spacing.xs },
 });
