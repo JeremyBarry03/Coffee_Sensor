@@ -8,7 +8,7 @@ import { BrewNotes } from '~/components/brew/notes';
 import { BrewRating } from '~/components/brew/rating';
 import { BrewScreen, brewScreenStyles } from '~/components/brew/screen';
 import { SensorDetails } from '~/components/brew/sensor-details';
-import { hasTemperatureTrend, TemperatureTrend } from '~/components/brew/temperature-trend';
+import { TemperatureTrend } from '~/components/brew/temperature-trend';
 import OpticalChart from '~/components/optical-chart';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
@@ -24,7 +24,6 @@ export default function BrewDetailScreen() {
     : null;
 
   const { data: brew, loading, error, refresh, updateData } = useSampleProfile(reference);
-  const temperatures = brew?.temperatures ?? [];
 
   return (
     <SafeAreaView style={brewScreenStyles.fill} edges={['left', 'right', 'bottom']}>
@@ -58,12 +57,8 @@ export default function BrewDetailScreen() {
                 onSaved={(notes) => updateData((profile) => ({ ...profile, notes }))}
               />
             ) : null}
-            {hasTemperatureTrend(temperatures) ? (
-              <View style={styles.plot}>
-                <ThemedText type="section" accessibilityRole="header">Temperature over time</ThemedText>
-                <TemperatureTrend series={[{ label: brew.display_name, points: temperatures }]} />
-              </View>
-            ) : null}
+            <TemperatureTrend title="Temperature over time" label={brew.display_name}
+              points={brew.temperatures ?? []} style={styles.plot} />
           </View>
         ) : null}
       </BrewScreen>

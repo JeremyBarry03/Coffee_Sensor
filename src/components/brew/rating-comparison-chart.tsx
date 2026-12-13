@@ -5,7 +5,9 @@ import { BrewChartSelection, BrewMetricTabs } from '~/components/brew/chart-cont
 import { ChartDot, ChartLegend } from '~/components/brew/chart-legend';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
-import { BREW_MEASUREMENTS, formatMeasurement, formatTemperatureValue, sampleKey, TEMPERATURE_MEASUREMENT } from '~/features/brews/presentation';
+import {
+  BREW_MEASUREMENTS, type BrewMetric, formatAxisTick, formatMeasurement, metricAxisRange, sampleKey, TEMPERATURE_MEASUREMENT,
+} from '~/features/brews/presentation';
 import { useTheme } from '~/hooks/use-theme';
 import type { SampleProfile } from '~/services/coffee-api';
 
@@ -13,9 +15,6 @@ const MIN_PLOT_HEIGHT = 164;
 const POINT_TARGET = 32;
 const PLOT_INSET = POINT_TARGET / 2;
 const RATING_TICKS = [10, 7, 4, 1];
-const AXIS_PERCENT = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
-
-type BrewMetric = (typeof BREW_MEASUREMENTS)[number];
 
 interface RatingPoint {
   profile: SampleProfile;
@@ -39,7 +38,6 @@ export function RatingComparisonChart({ first, second }: {
   const [plotWidth, setPlotWidth] = useState(0);
   const plotHeight = Math.max(MIN_PLOT_HEIGHT, 88 * fontScale);
   const firstKey = sampleKey(first);
-  const secondKey = sampleKey(second);
   const points: RatingPoint[] = [first, second].flatMap((profile) => {
     const { rating } = profile;
     if (profile.is_simulated || rating == null) return [];
@@ -47,10 +45,7 @@ export function RatingComparisonChart({ first, second }: {
     return value === null ? [] : [{ profile, key: sampleKey(profile), rating, value }];
   });
   const selected = points.find((point) => point.key === selectedKey) ?? points[0];
-  const values = selected ? points.map((point) => point.value) : [0];
-  const [minimum, maximum] = metric.key === 'temperature'
-    ? [Math.floor(Math.min(...values) - 0.5), Math.ceil(Math.max(...values) + 0.5)]
-    : [0, Math.max(metric.chartMaximum, ...values)];
+  const [minimum, maximum] = metricAxisRange(metric, points.map((point) => point.value));
 
   const groups = new Map<string, RatingPoint[]>();
   for (const point of points) {
@@ -59,14 +54,9 @@ export function RatingComparisonChart({ first, second }: {
     if (group) group.push(point);
     else groups.set(key, [point]);
   }
-  const legend = [
-    { label: first.display_name, color: theme.accent, marker: 'dot' as const, visible: points.some((point) => point.key === firstKey) },
-    { label: second.display_name, color: theme.accent, marker: 'ring' as const, visible: points.some((point) => point.key === secondKey) },
-  ].filter((entry) => entry.visible);
-
-  function formatAxisTick(value: number) {
-    return metric.key === 'temperature' ? `${formatTemperatureValue(value)} ${metric.unit}` : AXIS_PERCENT.format(value);
-  }
+  const legend = points.map(({ profile, key }) => ({
+    label: profile.display_name, color: theme.accent, marker: key === firstKey ? 'dot' as const : 'ring' as const,
+  }));
 
   return (
     <View style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.divider }]}>
@@ -115,8 +105,8 @@ export function RatingComparisonChart({ first, second }: {
             </View>
           </View>
           <View style={[styles.xLabels, { marginLeft: PLOT_INSET + 24 * fontScale }]}>
-            <ThemedText type="small" themeColor="textSecondary">{formatAxisTick(minimum)}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">{formatAxisTick(maximum)}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">{formatAxisTick(metric, minimum)}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">{formatAxisTick(metric, maximum)}</ThemedText>
           </View>
           <ThemedText type="small" themeColor="textSecondary" style={styles.axisTitle}>{metric.label}</ThemedText>
           <ChartLegend entries={legend} />

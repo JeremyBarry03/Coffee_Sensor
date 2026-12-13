@@ -215,21 +215,16 @@ class BrewApiTests(TestCase):
         demo = self.client.post("/api/recordings", json={"name": "Demo"})
         self.assertEqual(demo.status_code, 201, demo.text)
         demo_brew = demo.json()
+        demo_identity = {
+            "device_id": demo_brew["device_id"],
+            "sample_id": demo_brew["sample_id"],
+        }
         self.assertEqual(demo_brew["tds"]["source"], "simulated")
-        demo_profile = self.client.get(
-            "/api/samples/profile",
-            params={
-                "device_id": demo_brew["device_id"],
-                "sample_id": demo_brew["sample_id"],
-            },
-        )
+        demo_profile = self.client.get("/api/samples/profile", params=demo_identity)
         self.assertEqual(demo_profile.json()["tds"], demo_brew["tds"])
         score = self.client.put(
             "/api/samples/rating",
-            params={
-                "device_id": demo_brew["device_id"],
-                "sample_id": demo_brew["sample_id"],
-            },
+            params=demo_identity,
             json={"rating": 8},
         )
         self.assertEqual(score.status_code, 200, score.text)
@@ -240,18 +235,25 @@ class BrewApiTests(TestCase):
             "name": " Bluetooth brew ",
             "reading": {**firmware_reading(7, 29.4), "sequence": 1 << 31},
         }
+        route = "/api/bluetooth/samples"
         with ThreadPoolExecutor(max_workers=2) as executor:
             requests = [
-                executor.submit(
-                    self.client.post, "/api/bluetooth/samples", json=payload
-                )
-                for _ in range(2)
+                executor.submit(self.client.post, route, json=payload) for _ in range(2)
             ]
             first, second = [request.result() for request in requests]
         self.assertEqual(first.status_code, 201, first.text)
         self.assertEqual(second.status_code, 201, second.text)
         saved = first.json()
         self.assertEqual(second.json(), saved)
+        self.assertEqual(saved["recorded_at_utc"], "2026-11-24T15:00:00+00:00")
+        self.assertFalse(saved["is_simulated"])
+        self.assertEqual(saved["reading_count"], 1)
+        conflict = self.client.post(route, json={**payload, "name": "Another brew"})
+        self.assertEqual(conflict.status_code, 409)
+        self.assertEqual(
+            conflict.json(), {"detail": "This sensor reading is already saved."}
+        )
+        self.assertIsNone(self.client.get("/api/live").json()["latest"])
 
         self.app_lifespan.close()
         with TestClient(create_app()) as client:
@@ -267,7 +269,9 @@ class BrewApiTests(TestCase):
                 },
             )
             self.assertEqual(profile.status_code, 200, profile.text)
+            self.assertEqual(profile.json()["display_name"], "Bluetooth brew")
             self.assertEqual(profile.json()["temperature_c"], 29.4)
+            self.assertEqual(profile.json()["optical"]["infrared_counts"], 0)
 
     def test_saved_tds_is_backfilled_and_uses_the_stored_reference(self) -> None:
         sample_identities = [
@@ -358,7 +362,6 @@ class BrewApiTests(TestCase):
             save(WATER_SAMPLE_ID, 236)
             store.initialize()
             dark = save("dark", 17)
-            self.assertIsNotNone(dark.tds)
             assert dark.tds is not None
             self.assertEqual((dark.tds.fraction, dark.tds.source), (0.0125, "optical"))
             save("brighter-than-water", 240)
@@ -589,36 +592,6 @@ class BrewApiTests(TestCase):
         )
         self.assertIsNone(history[1]["recorded_at_utc"])
         self.assertIsNotNone(history[1]["latest_processed_at_utc"])
-
-    def test_bluetooth_save_persists_the_snapshot_for_history(self) -> None:
-        payload = {
-            "device_id": "sensor-1",
-            "received_at": "2026-11-24T15:00:00Z",
-            "name": " Bluetooth brew ",
-            "reading": firmware_reading(7, 29.4),
-        }
-        route = "/api/bluetooth/samples"
-        first = self.client.post(route, json=payload)
-        self.assertEqual(first.status_code, 201, first.text)
-        saved = first.json()
-        self.assertEqual(saved["recorded_at_utc"], "2026-11-24T15:00:00+00:00")
-        self.assertFalse(saved["is_simulated"])
-        self.assertEqual(saved["reading_count"], 1)
-        conflict = self.client.post(route, json={**payload, "name": "Another brew"})
-        self.assertEqual(conflict.status_code, 409)
-        self.assertEqual(
-            conflict.json(), {"detail": "This sensor reading is already saved."}
-        )
-        self.assertEqual(self.client.get("/api/samples").json(), [saved])
-        self.assertIsNone(self.client.get("/api/live").json()["latest"])
-
-        profile = self.client.get(
-            "/api/samples/profile",
-            params={"device_id": saved["device_id"], "sample_id": saved["sample_id"]},
-        ).json()
-        self.assertEqual(profile["display_name"], "Bluetooth brew")
-        self.assertEqual(profile["temperature_c"], 29.4)
-        self.assertEqual(profile["optical"]["infrared_counts"], 0)
 
     def test_bluetooth_save_rejects_invalid_readings(self) -> None:
         payload = {

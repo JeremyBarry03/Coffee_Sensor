@@ -34,7 +34,6 @@ from backend.store_readings import (
     MAX_READING_ID,
     ReadingStore,
     SampleSummary,
-    StoredReading,
 )
 
 logger = logging.getLogger(__name__)
@@ -50,22 +49,6 @@ def get_store(request: Request) -> Iterator[ReadingStore]:
 
 
 StoreDependency = Annotated[ReadingStore, Depends(get_store)]
-
-
-def get_sample_reading(
-    device_id: Identifier,
-    sample_id: Identifier,
-    store: StoreDependency,
-    reading_id: Annotated[int | None, Query(ge=1, le=MAX_READING_ID)] = None,
-) -> StoredReading:
-    """Resolve the shared snapshot for saved metrics and temperatures."""
-    stored = store.snapshot(device_id, sample_id, reading_id=reading_id)
-    if stored is None:
-        raise HTTPException(status_code=404, detail="Coffee sample not found")
-    return stored
-
-
-SampleReadingDependency = Annotated[StoredReading, Depends(get_sample_reading)]
 
 
 def _confirm_saved_sample_name(
@@ -111,7 +94,7 @@ def create_app() -> FastAPI:
         store.check_available()
         return {"status": "ok"}
 
-    @application.get("/api/samples", response_model=list[SampleSummary])
+    @application.get("/api/samples")
     def list_samples(
         store: StoreDependency,
         response: Response,
@@ -128,25 +111,32 @@ def create_app() -> FastAPI:
         store.delete_sample(device_id, sample_id)
         return {"deleted": True}
 
-    @application.get("/api/perfect-cup", response_model=PerfectCup)
+    @application.get("/api/perfect-cup")
     def perfect_cup(store: StoreDependency, response: Response) -> PerfectCup:
         response.headers["Cache-Control"] = NO_STORE
         return select_perfect_cup(store.list_rated_brews())
 
-    @application.get("/api/perfect-cup/demo", response_model=DemoCup)
+    @application.get("/api/perfect-cup/demo")
     def perfect_cup_demo() -> DemoCup:
         return generate_demo_cup()
 
-    @application.get("/api/samples/profile", response_model=SampleProfile)
+    @application.get("/api/samples/profile")
     def sample_profile(
-        stored: SampleReadingDependency, store: StoreDependency, response: Response
+        device_id: Identifier,
+        sample_id: Identifier,
+        store: StoreDependency,
+        response: Response,
+        reading_id: Annotated[int | None, Query(ge=1, le=MAX_READING_ID)] = None,
     ) -> SampleProfile:
+        stored = store.snapshot(device_id, sample_id, reading_id=reading_id)
+        if stored is None:
+            raise HTTPException(status_code=404, detail="Coffee sample not found")
         response.headers["Cache-Control"] = NO_STORE
         return build_sample_profile(
             stored, temperatures=store.sample_temperatures(stored)
         )
 
-    @application.put("/api/samples/rating", response_model=SampleRating)
+    @application.put("/api/samples/rating")
     def rate_sample(
         device_id: Identifier,
         sample_id: Identifier,
@@ -157,7 +147,7 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Coffee sample not found")
         return score
 
-    @application.put("/api/samples/notes", response_model=SampleNotes)
+    @application.put("/api/samples/notes")
     def save_sample_notes(
         device_id: Identifier,
         sample_id: Identifier,
@@ -168,14 +158,12 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Coffee sample not found")
         return notes
 
-    @application.get("/api/live", response_model=LiveReadings)
+    @application.get("/api/live")
     def live_readings(store: StoreDependency, response: Response) -> LiveReadings:
         response.headers["Cache-Control"] = NO_STORE
         return build_live_readings(store.live_window())
 
-    @application.post(
-        "/api/live/samples", response_model=SampleSummary, status_code=201
-    )
+    @application.post("/api/live/samples", status_code=201)
     def save_live_sample(
         request: LiveSampleRequest, store: StoreDependency
     ) -> SampleSummary:
@@ -188,9 +176,7 @@ def create_app() -> FastAPI:
             )
         return _confirm_saved_sample_name(saved, request.name)
 
-    @application.post(
-        "/api/bluetooth/samples", response_model=SampleSummary, status_code=201
-    )
+    @application.post("/api/bluetooth/samples", status_code=201)
     def save_bluetooth_sample(
         request: BluetoothSampleRequest, store: StoreDependency
     ) -> SampleSummary:
@@ -201,7 +187,7 @@ def create_app() -> FastAPI:
         saved = store.save_bluetooth_sample(reading, request.name)
         return _confirm_saved_sample_name(saved, request.name)
 
-    @application.post("/api/recordings", response_model=SampleSummary, status_code=201)
+    @application.post("/api/recordings", status_code=201)
     def record_sample(
         request: RecordingRequest, store: StoreDependency
     ) -> SampleSummary:

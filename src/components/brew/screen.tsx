@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import { ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 
 import { ThemedText } from '~/components/themed-text';
-import { ThemedView } from '~/components/themed-view';
 import { MAX_CONTENT_WIDTH, Spacing } from '~/constants/theme';
+import { useTheme } from '~/hooks/use-theme';
 
 interface BrewScreenProps extends Pick<ScrollViewProps, 'refreshControl' | 'automaticallyAdjustKeyboardInsets'> {
   title: string;
@@ -15,8 +15,9 @@ export function BrewHeading({ children }: { children: string }) {
 }
 
 export function BrewScreen({ title, children, refreshControl, automaticallyAdjustKeyboardInsets }: BrewScreenProps) {
+  const theme = useTheme();
   return (
-    <ThemedView style={brewScreenStyles.fill}>
+    <View style={[brewScreenStyles.fill, { backgroundColor: theme.background }]}>
       <ScrollView
         automaticallyAdjustKeyboardInsets={automaticallyAdjustKeyboardInsets}
         contentContainerStyle={brewScreenStyles.content}
@@ -25,7 +26,7 @@ export function BrewScreen({ title, children, refreshControl, automaticallyAdjus
         <View style={styles.heading}><BrewHeading>{title}</BrewHeading></View>
         {children}
       </ScrollView>
-    </ThemedView>
+    </View>
   );
 }
 

@@ -5,12 +5,12 @@ import json
 import logging
 import math
 import sys
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, nullcontext
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Callable, Literal, Mapping, Sequence, TextIO, TypedDict
-
+from typing import Literal, TextIO, TypedDict
 
 logger = logging.getLogger(__name__)
 SCHEMA_VERSION: Literal[1] = 1
@@ -22,10 +22,19 @@ TEMPERATURE_MAX_C = 125
 LIGHT_MAX_COUNTS = 65535
 LIGHT_GAIN_MULTIPLIERS = (1, 25, 428, 9876)
 LIGHT_INTEGRATION_TIMES_MS = (100, 200, 300, 400, 500, 600)
-REQUIRED_FIELDS = frozenset({
-    "sequence", "uptime_ms", "temperature_c", "broadband_counts",
-    "infrared_counts", "gain", "integration_ms", "raw_adc", "voltage_mv",
-})
+REQUIRED_FIELDS = frozenset(
+    {
+        "sequence",
+        "uptime_ms",
+        "temperature_c",
+        "broadband_counts",
+        "infrared_counts",
+        "gain",
+        "integration_ms",
+        "raw_adc",
+        "voltage_mv",
+    }
+)
 
 
 class LightReading(TypedDict):
@@ -55,16 +64,20 @@ class ReadingRecord(ConvertedReading):
     processed_at_utc: str
 
 
+class ReadingFormatError(ValueError):
+    """A decoded reading does not match the firmware's wire format."""
+
+
 def _check_bounds(
-    value: int | float,
+    value: float,
     field: str,
-    minimum: int | float,
-    maximum: int | float | None,
+    minimum: float,
+    maximum: float | None,
 ) -> None:
     if value < minimum:
-        raise ValueError(f"{field} must be >= {minimum}; received {value!r}")
+        raise ReadingFormatError(f"{field} must be >= {minimum}; received {value!r}")
     if maximum is not None and value > maximum:
-        raise ValueError(f"{field} must be <= {maximum}; received {value!r}")
+        raise ReadingFormatError(f"{field} must be <= {maximum}; received {value!r}")
 
 
 def _read_integer(
@@ -74,7 +87,7 @@ def _read_integer(
 ) -> int:
     value = reading[field]
     if not isinstance(value, int) or isinstance(value, bool):
-        raise ValueError(f"{field} must be an integer; received {value!r}")
+        raise ReadingFormatError(f"{field} must be an integer; received {value!r}")
     _check_bounds(value, field, minimum=0, maximum=maximum)
     return value
 
@@ -92,16 +105,18 @@ def _read_optional_integer(
 def _read_measurement(
     reading: Mapping[str, object],
     field: str,
-    minimum: int | float = 0,
-    maximum: int | float | None = None,
+    minimum: float = 0,
+    maximum: float | None = None,
 ) -> int | float | None:
     value = reading[field]
     if value is None:
         return None
-    if not isinstance(value, (int, float)) or isinstance(value, bool):
-        raise ValueError(f"{field} must be a finite number; received {value!r}")
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(f"{field} must be a finite number; received {value!r}")
+    if (
+        not isinstance(value, (int, float))
+        or isinstance(value, bool)
+        or (isinstance(value, float) and not math.isfinite(value))
+    ):
+        raise ReadingFormatError(f"{field} must be a finite number; received {value!r}")
     _check_bounds(value, field, minimum, maximum)
     return value
 
@@ -114,22 +129,24 @@ def convert_reading(reading: object) -> ConvertedReading:
     loss of data when the upstream format changes.
     """
     if not isinstance(reading, dict):
-        raise ValueError("each reading must be a JSON object")
+        raise ReadingFormatError("each reading must be a JSON object")
     missing = REQUIRED_FIELDS - reading.keys()
     extra = reading.keys() - REQUIRED_FIELDS
     if missing:
-        raise ValueError(f"missing fields: {', '.join(sorted(missing))}")
+        raise ReadingFormatError(f"missing fields: {', '.join(sorted(missing))}")
     if extra:
-        raise ValueError(f"unknown fields: {', '.join(sorted(map(str, extra)))}")
+        raise ReadingFormatError(
+            f"unknown fields: {', '.join(sorted(map(str, extra)))}"
+        )
 
     gain = _read_integer(reading, "gain")
     integration = _read_integer(reading, "integration_ms")
     if gain not in LIGHT_GAIN_MULTIPLIERS:
-        raise ValueError(
+        raise ReadingFormatError(
             f"gain must be one of {LIGHT_GAIN_MULTIPLIERS}; received {gain!r}"
         )
     if integration not in LIGHT_INTEGRATION_TIMES_MS:
-        raise ValueError(
+        raise ReadingFormatError(
             f"integration_ms must be one of {LIGHT_INTEGRATION_TIMES_MS}; "
             f"received {integration!r}"
         )
@@ -171,13 +188,15 @@ def convert_stream(
             continue
         try:
             converted = convert_reading(json.loads(line))
-            write_reading({
-                **converted,
-                "device_id": device_id,
-                "sample_id": sample_id,
-                # Host processing time, since the firmware reports uptime only.
-                "processed_at_utc": datetime.now(timezone.utc).isoformat(),
-            })
+            write_reading(
+                {
+                    **converted,
+                    "device_id": device_id,
+                    "sample_id": sample_id,
+                    # Host processing time, since the firmware reports uptime only.
+                    "processed_at_utc": datetime.now(UTC).isoformat(),
+                }
+            )
         except (ValueError, OverflowError) as error:
             logger.warning("Line %s rejected: %s", line_number, error)
             rejected += 1

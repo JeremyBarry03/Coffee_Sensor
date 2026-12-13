@@ -1,5 +1,5 @@
 import { Link } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { FlatList, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
@@ -14,6 +14,7 @@ import { BrewSheet } from '~/components/brew/sheet';
 import { ThemedText } from '~/components/themed-text';
 import { MIN_TOUCH_HEIGHT, Spacing } from '~/constants/theme';
 import { brewDetailHref, sampleKey } from '~/features/brews/presentation';
+import { useBrewMutation } from '~/hooks/use-brew-mutation';
 import { useBrewRequest } from '~/hooks/use-brew-request';
 import { useTheme } from '~/hooks/use-theme';
 import { deleteSample, getSamples, type SampleSummary } from '~/services/coffee-api';
@@ -71,11 +72,8 @@ export default function HistoryScreen() {
   const { data, loading, error, refresh, refreshing, updateData } = useBrewRequest(getSamples);
   const [showMetricsInfo, setShowMetricsInfo] = useState(false);
   const [pending, setPending] = useState<SampleSummary | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const { busy: deleting, run, isPending } = useBrewMutation();
   const [deleteFailed, setDeleteFailed] = useState(false);
-  const request = useRef<AbortController | null>(null);
-
-  useEffect(() => () => request.current?.abort(), []);
 
   function openDelete(sample: SampleSummary) {
     setDeleteFailed(false);
@@ -83,29 +81,22 @@ export default function HistoryScreen() {
   }
 
   function cancelDelete() {
-    if (!request.current) setPending(null);
+    if (!isPending()) setPending(null);
   }
 
-  async function confirmDelete() {
-    if (!pending || request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setDeleting(true);
+  function confirmDelete() {
+    if (!pending) return;
     setDeleteFailed(false);
-
-    try {
-      await deleteSample(pending, controller.signal);
-      if (controller.signal.aborted) return;
-      const key = sampleKey(pending);
-      updateData((samples) => samples.filter((sample) => sampleKey(sample) !== key));
-      refresh('background');
-      setPending(null);
-    } catch {
-      if (!controller.signal.aborted) setDeleteFailed(true);
-    } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setDeleting(false);
-    }
+    return run(
+      (signal) => deleteSample(pending, signal),
+      () => {
+        const key = sampleKey(pending);
+        updateData((samples) => samples.filter((sample) => sampleKey(sample) !== key));
+        refresh('background');
+        setPending(null);
+      },
+      () => setDeleteFailed(true),
+    );
   }
 
   return (

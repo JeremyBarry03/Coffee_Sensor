@@ -6,7 +6,7 @@ import { getLiveReadings, type SampleProfile } from '~/services/coffee-api';
 
 const POLL_INTERVAL_MS = 2000;
 
-export function useLiveReadings(enabled = true) {
+export function useLiveReadings(enabled: boolean) {
   const [latest, setLatest] = useState<SampleProfile | null>(null);
   const [fresh, setFresh] = useState(false);
   const [error, setError] = useState<string | null>(null);

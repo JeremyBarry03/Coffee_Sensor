@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { BrewButton } from './button';
@@ -6,6 +6,7 @@ import { BrewSheet } from './sheet';
 import { ThemedText } from '~/components/themed-text';
 import { Fonts, MIN_TOUCH_HEIGHT, Spacing } from '~/constants/theme';
 import { formatMeasurement, TEMPERATURE_MEASUREMENT } from '~/features/brews/presentation';
+import { useBrewMutation } from '~/hooks/use-brew-mutation';
 import { useTheme } from '~/hooks/use-theme';
 import type { BluetoothCapture } from '~/services/bluetooth-reading';
 import {
@@ -31,42 +32,24 @@ export function SaveBrewSheet({ brew, onClose, onSaved }: SaveBrewSheetProps) {
   const theme = useTheme();
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const request = useRef<AbortController | null>(null);
+  const { busy: saving, run } = useBrewMutation();
   const demo = brew.kind === 'demo';
   const reading = brew.kind === 'bluetooth' ? brew.capture.reading : brew.kind === 'reading' ? brew.profile : null;
 
-  useEffect(() => () => request.current?.abort(), []);
-
-  async function submit() {
-    if (!name.trim() || request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setSaving(true);
-    setError(null);
-
-    try {
-      let saved: SampleSummary;
-      switch (brew.kind) {
-        case 'reading':
-          saved = await saveLiveSample(brew.profile, name, controller.signal);
-          break;
-        case 'bluetooth':
-          saved = await saveBluetoothSample(brew.capture, name, controller.signal);
-          break;
-        case 'demo':
-          saved = await createRecording(name, controller.signal);
-          break;
-      }
-      if (!controller.signal.aborted) onSaved(saved);
-    } catch (requestError) {
-      if (!controller.signal.aborted) {
-        setError(requestError instanceof Error ? requestError.message : 'Could not save this brew.');
-      }
-    } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setSaving(false);
+  function save(signal: AbortSignal) {
+    switch (brew.kind) {
+      case 'reading': return saveLiveSample(brew.profile, name, signal);
+      case 'bluetooth': return saveBluetoothSample(brew.capture, name, signal);
+      case 'demo': return createRecording(name, signal);
     }
+  }
+
+  function submit() {
+    if (!name.trim()) return;
+    setError(null);
+    return run(save, onSaved, (error) => {
+      setError(error instanceof Error ? error.message : 'Could not save this brew.');
+    });
   }
 
   return (

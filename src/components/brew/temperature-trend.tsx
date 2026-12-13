@@ -1,8 +1,7 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, type ViewProps } from 'react-native';
 import Svg, { Circle, G, Line, Polyline } from 'react-native-svg';
 
-import { ChartLegend } from './chart-legend';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
 import { formatTemperatureValue, TEMPERATURE_MEASUREMENT, toFahrenheit } from '~/features/brews/presentation';
@@ -15,18 +14,16 @@ const LINE_WIDTH = 1.8;
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60 * MS_PER_SECOND;
 
-interface TrendSeries {
+interface TemperatureTrendProps {
   label: string;
   points: readonly TemperaturePoint[];
+  title?: string;
+  style?: ViewProps['style'];
 }
 
 interface ChartPoint {
   elapsedMs: number;
   temperatureF: number;
-}
-
-export function hasTemperatureTrend(points: readonly TemperaturePoint[] | undefined): boolean {
-  return (points?.filter(({ temperature_c }) => temperature_c !== null).length ?? 0) >= 2;
 }
 
 function splitAtMissingReadings(points: readonly TemperaturePoint[]): ChartPoint[][] {
@@ -50,31 +47,32 @@ function formatElapsed(elapsedMs: number): string {
   return `${number} ${divisor === MS_PER_MINUTE ? 'min' : 's'}`;
 }
 
-export function TemperatureTrend({ series }: { series: readonly TrendSeries[] }) {
+export function TemperatureTrend({ label, points, title, style }: TemperatureTrendProps) {
   const [width, setWidth] = useState(0);
   const theme = useTheme();
-  const traces = series.map(({ points }) => splitAtMissingReadings(points));
-  const temperatures = traces.flat(2).map(({ temperatureF }) => temperatureF);
+  const segments = splitAtMissingReadings(points);
+  const temperatures = segments.flat().map(({ temperatureF }) => temperatureF);
   if (temperatures.length < 2) return null;
   const low = Math.min(...temperatures);
   const high = Math.max(...temperatures);
   const minimumF = Math.floor(low - 0.5);
   const maximumF = Math.ceil(high + 0.5);
-  const durationMs = Math.max(...series.map(({ points }) => points.at(-1)?.elapsed_ms ?? 0));
+  const durationMs = points[points.length - 1].elapsed_ms;
   const axisBottom = PLOT_HEIGHT - AXIS_INSET;
   const x = (elapsedMs: number) =>
     AXIS_INSET + ((width - 2 * AXIS_INSET) * elapsedMs) / Math.max(1, durationMs);
   const y = (temperatureF: number) =>
     axisBottom - ((PLOT_HEIGHT - 2 * AXIS_INSET) * (temperatureF - minimumF)) / (maximumF - minimumF);
-  const swatches = series.length > 1 ? [theme.text, theme.accent] : [theme.accent];
 
   return (
-    <View
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={`Temperature trend for ${series.map(({ label }) => label).join(' and ')}. `
-        + `${formatTemperatureValue(low)} to ${formatTemperatureValue(high)} degrees Fahrenheit over ${formatElapsed(durationMs)}.`}>
-      <View style={styles.chart}>
+    <View style={style}>
+      {title ? <ThemedText type="section" accessibilityRole="header">{title}</ThemedText> : null}
+      <View
+        style={styles.chart}
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={`Temperature trend for ${label}. `
+          + `${formatTemperatureValue(low)} to ${formatTemperatureValue(high)} degrees Fahrenheit over ${formatElapsed(durationMs)}.`}>
         <View style={styles.yLabels}>
           <ThemedText type="small">{formatTemperatureValue(maximumF)} {TEMPERATURE_MEASUREMENT.unit}</ThemedText>
           <ThemedText type="small">{formatTemperatureValue(minimumF)} {TEMPERATURE_MEASUREMENT.unit}</ThemedText>
@@ -84,30 +82,25 @@ export function TemperatureTrend({ series }: { series: readonly TrendSeries[] })
             <Svg width={width} height={PLOT_HEIGHT}>
               <Line x1={AXIS_INSET} y1={AXIS_INSET} x2={AXIS_INSET} y2={axisBottom} stroke={theme.textSecondary} />
               <Line x1={AXIS_INSET} y1={axisBottom} x2={width - AXIS_INSET} y2={axisBottom} stroke={theme.textSecondary} />
-              {traces.map((segments, traceIndex) => {
-                const color = swatches[traceIndex] ?? theme.accent;
-                const last = segments.at(-1)?.at(-1);
-                return segments.map((segment, index) => {
-                  const end = segment[segment.length - 1];
-                  return (
-                    <G key={`${traceIndex}-${index}`}>
-                      {segment.length > 1 ? (
-                        <Polyline
-                          points={segment.map((point) => `${x(point.elapsedMs)},${y(point.temperatureF)}`).join(' ')}
-                          fill="none"
-                          stroke={color}
-                          strokeWidth={LINE_WIDTH}
-                          strokeDasharray={traceIndex > 0 ? '5 3' : undefined}
-                          strokeLinejoin="round"
-                          strokeLinecap="round"
-                        />
-                      ) : null}
-                      {segment.length === 1 || end === last
-                        ? <Circle cx={x(end.elapsedMs)} cy={y(end.temperatureF)} r={3.3} fill={color} />
-                        : null}
-                    </G>
-                  );
-                });
+              {segments.map((segment, index) => {
+                const end = segment[segment.length - 1];
+                return (
+                  <G key={index}>
+                    {segment.length > 1 ? (
+                      <Polyline
+                        points={segment.map((point) => `${x(point.elapsedMs)},${y(point.temperatureF)}`).join(' ')}
+                        fill="none"
+                        stroke={theme.accent}
+                        strokeWidth={LINE_WIDTH}
+                        strokeLinejoin="round"
+                        strokeLinecap="round"
+                      />
+                    ) : null}
+                    {segment.length === 1 || index === segments.length - 1
+                      ? <Circle cx={x(end.elapsedMs)} cy={y(end.temperatureF)} r={3.3} fill={theme.accent} />
+                      : null}
+                  </G>
+                );
               })}
             </Svg>
           ) : <View style={styles.plotPlaceholder} />}
@@ -117,13 +110,6 @@ export function TemperatureTrend({ series }: { series: readonly TrendSeries[] })
           </View>
         </View>
       </View>
-      {series.length > 1 ? (
-        <ChartLegend entries={series.map(({ label }, index) => ({
-          label,
-          color: swatches[index] ?? theme.accent,
-          marker: index === 0 ? 'line' : 'dashed',
-        }))} />
-      ) : null}
     </View>
   );
 }

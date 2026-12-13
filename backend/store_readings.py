@@ -8,7 +8,7 @@ from itertools import pairwise
 from typing import Any
 from uuid import NAMESPACE_URL, uuid5
 
-from psycopg import Connection, DatabaseError
+from psycopg import Connection, DatabaseError, sql
 from psycopg import Error as PostgresError
 
 from backend.database import connect_database, get_database_url
@@ -111,17 +111,23 @@ LEFT JOIN tds_dilutions d ON r.device_id = d.device_id AND r.sample_id = d.sampl
 LEFT JOIN tds_references t ON d.device_id = t.device_id AND d.reference_sample_id = t.sample_id
 """
 
-READING_COLUMNS = """
-    device_id, sample_id, processed_at_utc, version, sequence, uptime_ms,
-    temperature_c, broadband_counts, infrared_counts, gain, integration_ms,
-    raw_adc, voltage_mv
-"""
-
-READING_VALUES = """
-    %(device_id)s, %(sample_id)s, %(processed_at_utc)s, %(version)s, %(sequence)s,
-    %(uptime_ms)s, %(temperature_c)s, %(broadband_counts)s, %(infrared_counts)s,
-    %(gain)s, %(integration_ms)s, %(raw_adc)s, %(voltage_mv)s
-"""
+READING_FIELDS = (
+    "device_id",
+    "sample_id",
+    "processed_at_utc",
+    "version",
+    "sequence",
+    "uptime_ms",
+    "temperature_c",
+    "broadband_counts",
+    "infrared_counts",
+    "gain",
+    "integration_ms",
+    "raw_adc",
+    "voltage_mv",
+)
+READING_COLUMNS = ", ".join(READING_FIELDS)
+READING_VALUES = ", ".join(f"%({field})s" for field in READING_FIELDS)
 
 INSERT_READING = f"INSERT INTO readings ({READING_COLUMNS}) VALUES ({READING_VALUES})"
 INSERT_LIVE_READING = (
@@ -487,54 +493,46 @@ class ReadingStore:
         with self._connection.transaction():
             self._lock_sample_save()
             # Delete readings first so concurrent rating and notes writes finish or see no brew.
-            self._connection.execute(
-                "DELETE FROM readings WHERE device_id = %s AND sample_id = %s", identity
-            )
-            self._connection.execute(
-                "DELETE FROM sample_ratings WHERE device_id = %s AND sample_id = %s",
-                identity,
-            )
-            self._connection.execute(
-                "DELETE FROM sample_notes WHERE device_id = %s AND sample_id = %s",
-                identity,
-            )
-            self._connection.execute(
-                "DELETE FROM sample_metadata WHERE device_id = %s AND sample_id = %s",
-                identity,
-            )
+            for table in (
+                "readings",
+                "sample_ratings",
+                "sample_notes",
+                "sample_metadata",
+            ):
+                self._connection.execute(
+                    sql.SQL(
+                        "DELETE FROM {} WHERE device_id = %s AND sample_id = %s"
+                    ).format(sql.Identifier(table)),
+                    identity,
+                )
 
     def set_rating(self, device_id: str, sample_id: str, rating: int) -> bool:
         """Set a score only for a brew with saved readings."""
-        with self._connection.transaction():
-            result = self._connection.execute(
-                """
-                INSERT INTO sample_ratings (device_id, sample_id, rating)
-                SELECT %s, %s, %s
-                WHERE EXISTS (
-                    SELECT 1 FROM readings WHERE device_id = %s AND sample_id = %s
-                    FOR KEY SHARE
-                )
-                ON CONFLICT (device_id, sample_id)
-                DO UPDATE SET rating = excluded.rating
-                """,
-                (device_id, sample_id, rating, device_id, sample_id),
-            )
-            return result.rowcount == 1
+        return self._set_sample_field(
+            device_id, sample_id, "sample_ratings", "rating", rating
+        )
 
     def set_notes(self, device_id: str, sample_id: str, notes: str) -> bool:
         """Save notes only for a brew with saved readings."""
+        return self._set_sample_field(
+            device_id, sample_id, "sample_notes", "notes", notes
+        )
+
+    def _set_sample_field(
+        self, device_id: str, sample_id: str, table: str, field: str, value: int | str
+    ) -> bool:
         result = self._connection.execute(
-            """
-            INSERT INTO sample_notes (device_id, sample_id, notes)
+            sql.SQL("""
+            INSERT INTO {table} (device_id, sample_id, {field})
             SELECT %s, %s, %s
             WHERE EXISTS (
                 SELECT 1 FROM readings WHERE device_id = %s AND sample_id = %s
                 FOR KEY SHARE
             )
             ON CONFLICT (device_id, sample_id)
-            DO UPDATE SET notes = excluded.notes
-            """,
-            (device_id, sample_id, notes, device_id, sample_id),
+            DO UPDATE SET {field} = excluded.{field}
+            """).format(table=sql.Identifier(table), field=sql.Identifier(field)),
+            (device_id, sample_id, value, device_id, sample_id),
         )
         return result.rowcount == 1
 

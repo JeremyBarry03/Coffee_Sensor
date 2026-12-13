@@ -7,7 +7,7 @@ import { SaveBrewSheet, type BrewToSave } from '~/components/brew/save-sheet';
 import { BrewScreen } from '~/components/brew/screen';
 import { SensorDetails } from '~/components/brew/sensor-details';
 import { TemperatureDial } from '~/components/brew/temperature-dial';
-import { hasTemperatureTrend, TemperatureTrend } from '~/components/brew/temperature-trend';
+import { TemperatureTrend } from '~/components/brew/temperature-trend';
 import { ThemedText } from '~/components/themed-text';
 import { Spacing } from '~/constants/theme';
 import { formatReadingTime, LIVE_BREW_MEASUREMENTS, OPTICAL_CHANNELS } from '~/features/brews/presentation';
@@ -29,7 +29,7 @@ export default function LiveScreen() {
     : usb.latest;
   const fresh = usingBluetooth ? bluetooth.fresh : usb.fresh;
   const error = usingBluetooth ? null : usb.error;
-  const receivedAt = usingBluetooth ? bluetooth.capture?.receivedAt : usb.latest?.processed_at_utc;
+  const receivedAt = usingBluetooth ? capture?.receivedAt : usb.latest?.processed_at_utc;
   const temperatures = usingBluetooth ? bluetooth.temperatures : usb.latest?.temperatures ?? [];
   const status = {
     preparing: 'Starting Bluetooth…',
@@ -66,11 +66,7 @@ export default function LiveScreen() {
         <TemperatureDial temperatureC={latest?.temperature_c ?? null} />
       </View>
       <MeasurementTable profiles={[latest]} measurements={LIVE_BREW_MEASUREMENTS} />
-      {hasTemperatureTrend(temperatures) ? (
-        <View style={styles.trend}>
-          <TemperatureTrend series={[{ label: 'Live reading', points: temperatures }]} />
-        </View>
-      ) : null}
+      <TemperatureTrend label="Live reading" points={temperatures} style={styles.trend} />
       <View style={styles.actions}>
         <BrewButton
           title="Save sample"
@@ -78,7 +74,7 @@ export default function LiveScreen() {
           onPress={() => {
             if (!fresh) return;
             if (usingBluetooth) {
-              if (bluetooth.capture) openSaveSheet({ kind: 'bluetooth', capture: bluetooth.capture });
+              if (capture) openSaveSheet({ kind: 'bluetooth', capture });
             } else if (usb.latest) {
               openSaveSheet({ kind: 'reading', profile: usb.latest });
             }

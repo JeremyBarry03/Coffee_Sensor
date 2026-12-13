@@ -7,7 +7,7 @@ export interface SampleIdentity {
   sample_id: string;
 }
 
-export interface Tds {
+interface Tds {
   fraction: number;
   source: 'dilution' | 'optical' | 'simulated';
 }
@@ -26,11 +26,11 @@ export interface SampleReference extends SampleIdentity {
   reading_id?: number;
 }
 
-export interface PerfectCup {
+interface PerfectCup {
   explanation?: string[];
   rated_count: number;
   required_ratings: number;
-  method: 'highest_rated' | 'learned_temperature' | 'learned_preference' | null;
+  method: 'highest_rated' | 'learned_preference' | null;
   source: (SampleIdentity & { reading_id: number }) | null;
 }
 
@@ -65,7 +65,7 @@ export type BrewMeasurements = Pick<SampleProfile,
   'is_simulated' | 'temperature_c' | 'electrical_signal_mv' | 'optical' | 'tds'
 > & Partial<Pick<SampleIdentity, 'device_id'>>;
 
-export interface LiveReadings {
+interface LiveReadings {
   latest: SampleProfile | null;
   fresh_for_ms: number;
 }
@@ -228,7 +228,7 @@ export function getLiveReadings(signal: AbortSignal): Promise<LiveReadings> {
   return requestJson('/api/live', signal, {}, LIVE_REQUEST_TIMEOUT_MS);
 }
 
-export async function saveBluetoothSample(
+export function saveBluetoothSample(
   { deviceId, receivedAt, reading }: BluetoothCapture,
   name: string,
   signal: AbortSignal,
@@ -248,7 +248,7 @@ export async function saveBluetoothSample(
   }, signal);
 }
 
-export async function saveLiveSample(
+export function saveLiveSample(
   { device_id, reading_id }: Pick<SampleProfile, 'device_id' | 'reading_id'>,
   name: string,
   signal: AbortSignal,

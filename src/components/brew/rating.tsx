@@ -1,10 +1,11 @@
 import { SymbolView } from 'expo-symbols';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { BrewButton } from './button';
 import { ThemedText } from '~/components/themed-text';
 import { Fonts, MIN_TOUCH_HEIGHT, Spacing } from '~/constants/theme';
+import { useBrewMutation } from '~/hooks/use-brew-mutation';
 import { useTheme } from '~/hooks/use-theme';
 import { saveSampleRating, type SampleIdentity } from '~/services/coffee-api';
 
@@ -99,33 +100,21 @@ export function BrewRating({ sample, rating }: { sample: SampleIdentity; rating:
   const [updatedRating, setUpdatedRating] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(rating ?? STARTING_SCORE);
-  const [saving, setSaving] = useState(false);
+  const { busy: saving, run } = useBrewMutation();
   const [error, setError] = useState<string | null>(null);
-  const request = useRef<AbortController | null>(null);
   const saved = updatedRating ?? rating;
   const canChooseRating = saved === null || editing;
 
-  useEffect(() => () => request.current?.abort(), []);
-
-  async function save() {
-    if (request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
-    setSaving(true);
+  function save() {
     setError(null);
-
-    try {
-      const updated = await saveSampleRating(sample, draft, controller.signal);
-      if (!controller.signal.aborted) {
+    return run(
+      (signal) => saveSampleRating(sample, draft, signal),
+      (updated) => {
         setUpdatedRating(updated.rating);
         setEditing(false);
-      }
-    } catch {
-      if (!controller.signal.aborted) setError('Could not save your rating. Try again.');
-    } finally {
-      request.current = null;
-      if (!controller.signal.aborted) setSaving(false);
-    }
+      },
+      () => setError('Could not save your rating. Try again.'),
+    );
   }
 
   return (
@@ -134,7 +123,7 @@ export function BrewRating({ sample, rating }: { sample: SampleIdentity; rating:
         <ThemedText type="section" accessibilityRole="header" style={styles.title}>
           How was your brew?
         </ThemedText>
-        {!canChooseRating && saved !== null ? (
+        {!canChooseRating ? (
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Edit brew rating"
@@ -150,7 +139,7 @@ export function BrewRating({ sample, rating }: { sample: SampleIdentity; rating:
       <RatingRuler
         key={canChooseRating ? 'editing' : saved}
         initialScore={saved ?? STARTING_SCORE}
-        score={canChooseRating ? draft : saved ?? STARTING_SCORE}
+        score={canChooseRating ? draft : saved}
         editable={canChooseRating}
         disabled={saving}
         onChange={setDraft}

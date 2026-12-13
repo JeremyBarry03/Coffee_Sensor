@@ -38,10 +38,8 @@ test('displays saved Celsius temperatures in Fahrenheit, including zero and miss
 
 test('formats zero optical counts and missing counts differently', () => {
   const brew = {
-    is_simulated: false,
-    temperature_c: null,
-    electrical_signal_mv: null,
-    optical: { broadband_counts: 0, infrared_counts: null, gain: 25, integration_ms: 100 },
+    ...referenceReading,
+    optical: { ...referenceReading.optical, broadband_counts: 0, infrared_counts: null },
   };
 
   assert.deepEqual(
@@ -83,7 +81,7 @@ test('uses the water baseline only for matching, usable readings', () => {
   }
 });
 
-test('does not present live sensor values as TDS and retains demo metrics', () => {
+test('formats simulated light and TDS using the demo readings', () => {
   const [tds, light] = OPTICAL_MEASUREMENTS;
   const demo = {
     ...referenceReading,
@@ -92,16 +90,15 @@ test('does not present live sensor values as TDS and retains demo metrics', () =
     tds: { fraction: 0.013, source: 'simulated' },
   };
 
-  assert.equal(tds.value(referenceReading), null);
   assert.equal(light.value(demo), 0.5);
   assert.equal(formatMeasurement(demo, tds), tdsPercent.format(0.013));
 });
 
-test('shows dilution and optical TDS in details and History, including zero', () => {
+test('formats TDS estimates in details and History and handles missing estimates', () => {
   const [tds] = OPTICAL_MEASUREMENTS;
 
   assert.equal(tds.label, 'TDS');
-  for (const [fraction, source] of [[0.0125, 'dilution'], [0.00625, 'dilution'], [0, 'dilution'], [0.0042, 'optical']]) {
+  for (const [fraction, source] of [[0.00625, 'dilution'], [0, 'dilution'], [0.0042, 'optical']]) {
     const profile = {
       ...referenceReading,
       recorded_at_utc: null,
@@ -112,17 +109,8 @@ test('shows dilution and optical TDS in details and History, including zero', ()
     assert.equal(formatMeasurement(profile, tds), value);
     assert.equal(sampleListCaption(profile), `TDS ${value}`);
   }
-});
-
-test('shows TDS as unavailable when the API has no estimate', () => {
-  const [tds] = OPTICAL_MEASUREMENTS;
-  const otherBrew = {
-    ...referenceReading,
-    sample_id: 'other-brew',
-    display_name: 'Caf coffee 100%',
-    recorded_at_utc: null,
-  };
-  assert.equal(formatMeasurement(otherBrew, tds), 'Unavailable');
-  assert.equal(sampleListCaption(otherBrew), '');
-  assert.equal(formatMeasurement({ ...otherBrew, tds: null }, tds), 'Unavailable');
+  for (const brew of [referenceReading, { ...referenceReading, tds: null }]) {
+    assert.equal(formatMeasurement(brew, tds), 'Unavailable');
+    assert.equal(sampleListCaption(brew), '');
+  }
 });

@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Keyboard, StyleSheet, TextInput, View } from 'react-native';
 
 import { BrewButton } from './button';
 import { ThemedText } from '~/components/themed-text';
 import { Fonts, Spacing } from '~/constants/theme';
+import { useBrewMutation } from '~/hooks/use-brew-mutation';
 import { useTheme } from '~/hooks/use-theme';
 import { MAX_SAMPLE_NOTES_LENGTH, saveSampleNotes, type SampleIdentity } from '~/services/coffee-api';
 
@@ -16,34 +17,24 @@ interface BrewNotesProps {
 export function BrewNotes({ sample, notes, onSaved }: BrewNotesProps) {
   const theme = useTheme();
   const [draft, setDraft] = useState<string | null>(null);
-  const [status, setStatus] = useState<'saving' | 'saved' | 'error' | null>(null);
-  const request = useRef<AbortController | null>(null);
-
-  useEffect(() => () => request.current?.abort(), []);
+  const [status, setStatus] = useState<'saved' | 'error' | null>(null);
+  const { busy: saving, run } = useBrewMutation();
 
   const value = draft ?? notes;
   const hasChanges = value !== notes;
-  const saving = status === 'saving';
-
-  async function save() {
-    if (!hasChanges || request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
+  function save() {
+    if (!hasChanges) return;
     Keyboard.dismiss();
-    setStatus('saving');
-
-    try {
-      const updated = await saveSampleNotes(sample, value, controller.signal);
-      if (!controller.signal.aborted) {
+    setStatus(null);
+    return run(
+      (signal) => saveSampleNotes(sample, value, signal),
+      (updated) => {
         onSaved(updated.notes);
         setDraft(null);
         setStatus('saved');
-      }
-    } catch {
-      if (!controller.signal.aborted) setStatus('error');
-    } finally {
-      request.current = null;
-    }
+      },
+      () => setStatus('error'),
+    );
   }
 
   return (

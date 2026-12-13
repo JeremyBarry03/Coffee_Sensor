@@ -205,16 +205,16 @@ def generate_demo_cup() -> DemoCup:
         rating = rng.randint(8, 10) if warm else rng.randint(4, 7)
         brews.append(
             RatedBrew(
-                "classroom-demo",
-                f"Demo brew {number}",
-                number,
-                rating,
-                temperature,
-                rng.randint(500, 2000),
-                rng.randint(100, 450),
-                rng.randint(300, 600),
-                25,
-                100,
+                device_id="classroom-demo",
+                sample_id=f"Demo brew {number}",
+                reading_id=number,
+                rating=rating,
+                temperature_c=temperature,
+                broadband_counts=rng.randint(500, 2000),
+                infrared_counts=rng.randint(100, 450),
+                voltage_mv=rng.randint(300, 600),
+                gain=25,
+                integration_ms=100,
             )
         )
     selection = select_perfect_cup(brews)

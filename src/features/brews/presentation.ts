@@ -6,6 +6,7 @@ const TEMPERATURE_DECIMAL = new Intl.NumberFormat(undefined, {
 });
 const MEASUREMENT_NUMBER = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 const LIGHT_PERCENT = new Intl.NumberFormat(undefined, { style: 'percent' });
+const AXIS_PERCENT = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 // Saved Water sample from the December 2 calibration. Only apply this
 // reference to readings from the same sensor at the same optical settings.
 const WATER_LIGHT_REFERENCE = {
@@ -48,6 +49,7 @@ export const OPTICAL_MEASUREMENTS = [
 ] as const;
 
 export const BREW_MEASUREMENTS = [...OPTICAL_MEASUREMENTS, TEMPERATURE_MEASUREMENT] as const;
+export type BrewMetric = (typeof BREW_MEASUREMENTS)[number];
 
 export const ELECTRICAL_MEASUREMENT = {
   key: 'electrical', label: 'Electrical signal', value: (brew: BrewMeasurements) => brew.electrical_signal_mv, unit: 'mV',
@@ -62,25 +64,29 @@ export const LIVE_BREW_MEASUREMENTS = [ELECTRICAL_MEASUREMENT, OPTICAL_MEASUREME
 
 export const SENSOR_MEASUREMENTS = [ELECTRICAL_MEASUREMENT, ...OPTICAL_CHANNELS] as const;
 
-export type Measurement = (typeof BREW_MEASUREMENTS)[number] | (typeof SENSOR_MEASUREMENTS)[number];
+export type Measurement = BrewMetric | (typeof SENSOR_MEASUREMENTS)[number];
 
-function demoLightFraction(brew: BrewMeasurements): number | null {
-  if (!brew.is_simulated) return null;
-  const counts = brew.optical.broadband_counts;
-  // The existing demo generator uses 20,000 counts as its upper limit.
-  // Use that as a fictional water reference only for simulated samples.
-  return counts === null ? null : counts / 20_000;
+export function metricAxisRange(metric: BrewMetric, values: readonly number[]): [number, number] {
+  if (metric.key === 'temperature') {
+    const temperatures = values.length ? values : [0];
+    return [Math.floor(Math.min(...temperatures) - 0.5), Math.ceil(Math.max(...temperatures) + 0.5)];
+  }
+  return [0, Math.max(metric.chartMaximum, ...values)];
+}
+
+export function formatAxisTick(metric: BrewMetric, value: number): string {
+  return metric.key === 'temperature' ? `${formatTemperatureValue(value)} ${metric.unit}` : AXIS_PERCENT.format(value);
 }
 
 function lightFraction(brew: BrewMeasurements): number | null {
-  if (brew.is_simulated) return demoLightFraction(brew);
-
   const { broadband_counts, gain, integration_ms } = brew.optical;
+  if (broadband_counts === null) return null;
+  // The demo generator uses a fictional water reference of 20,000 counts.
+  if (brew.is_simulated) return broadband_counts / 20_000;
   if (
     brew.device_id?.toUpperCase() !== WATER_LIGHT_REFERENCE.deviceId.toUpperCase()
     || gain !== WATER_LIGHT_REFERENCE.gain
     || integration_ms !== WATER_LIGHT_REFERENCE.integrationMs
-    || broadband_counts === null
     || broadband_counts >= 65535
   ) return null;
 

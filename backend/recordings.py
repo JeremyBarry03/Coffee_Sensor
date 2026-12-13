@@ -1,7 +1,7 @@
 """Named recording requests and synthetic samples for previewing the app."""
 
 from datetime import UTC, datetime
-from random import Random, SystemRandom
+from random import SystemRandom
 from typing import Annotated
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
@@ -71,14 +71,13 @@ class BluetoothSampleRequest(RecordingRequest):
 
 
 def create_simulated_recording(
-    store: ReadingStore, request: RecordingRequest, *, generator: Random | None = None
+    store: ReadingStore, request: RecordingRequest
 ) -> SampleSummary:
     """Generate one snapshot in the existing schema, without claiming calibration.
 
     ADC is unavailable because this simulation has no physical ADC conversion.
-    The random generator can be seeded by callers for reproducible tests.
     """
-    random = generator if generator is not None else SystemRandom()
+    random = SystemRandom()
     broadband = random.randint(*SIMULATED_BROADBAND_RANGE)
     converted = convert_reading(
         {
